@@ -10,6 +10,7 @@ import website.pelsmi11.bodasbackendcore.domain.dto.admin.PhotoModerationRequest
 import website.pelsmi11.bodasbackendcore.domain.dto.admin.PhotoStatusUpdateRequest;
 import website.pelsmi11.bodasbackendcore.domain.exception.CustomErrorException;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoFeedPublisher;
+import website.pelsmi11.bodasbackendcore.domain.service.photo.PhotoThumbnailService;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.Photo;
 import website.pelsmi11.bodasbackendcore.persistence.repository.PhotoRepository;
@@ -30,15 +31,18 @@ public class AdminPhotoService {
     private final PhotoRepository photoRepository;
     private final PhotoFeedPublisher photoFeedPublisher;
     private final website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository;
+    private final PhotoThumbnailService photoThumbnailService;
 
     public AdminPhotoService(
             PhotoRepository photoRepository,
             PhotoFeedPublisher photoFeedPublisher,
-            website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository
+            website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository,
+            PhotoThumbnailService photoThumbnailService
     ) {
         this.photoRepository = photoRepository;
         this.photoFeedPublisher = photoFeedPublisher;
         this.eventRepository = eventRepository;
+        this.photoThumbnailService = photoThumbnailService;
     }
 
     /** Ownership scope: the photo's event must be administered by the caller. */
@@ -89,6 +93,9 @@ public class AdminPhotoService {
         photo.setModeratedAt(OffsetDateTime.now());
         photo.setModeratedBy(adminSub);
         photo.setModerationDetails(buildDetails(request.getReason(), "admin-manual", previous));
+        if (next == ModerationStatus.APPROVED) {
+            photoThumbnailService.ensureThumbnail(photo);
+        }
         Photo saved = photoRepository.save(photo);
         if (next == ModerationStatus.APPROVED) {
             photoFeedPublisher.publishApprovedPhoto(saved);
@@ -115,6 +122,9 @@ public class AdminPhotoService {
             photo.setModeratedAt(now);
             photo.setModeratedBy(adminSub);
             photo.setModerationDetails(buildDetails(request.getReason(), "admin-manual", previous));
+            if (target == ModerationStatus.APPROVED) {
+                photoThumbnailService.ensureThumbnail(photo);
+            }
         }
         List<Photo> saved = photoRepository.saveAll(photos);
         if (target == ModerationStatus.APPROVED) {

@@ -23,7 +23,10 @@ public class PhotoFeedMapper {
         return new PhotoFeedEvent(
                 photo.getId().toString(),
                 photo.getS3Key(),
-                formatTimestamp(photo.getUploadedAt())
+                formatTimestamp(photo.getUploadedAt()),
+                photo.getThumbnailS3Key(),
+                photo.getThumbnailWidth(),
+                photo.getThumbnailHeight()
         );
     }
 
@@ -31,7 +34,17 @@ public class PhotoFeedMapper {
         return toPublicDto(toInternalEvent(photo));
     }
 
+    /** Serves the display thumbnail when it exists, otherwise the original upload. */
     public PhotoFeedDto toPublicDto(PhotoFeedEvent event) {
+        if (event.thumbnailS3Key() != null) {
+            return new PhotoFeedDto(
+                    event.photoId(),
+                    photoReadUrlService.createReadUrl(event.thumbnailS3Key()),
+                    event.uploadedAt(),
+                    event.thumbnailWidth(),
+                    event.thumbnailHeight()
+            );
+        }
         return new PhotoFeedDto(
                 event.photoId(),
                 photoReadUrlService.createReadUrl(event.s3Key()),

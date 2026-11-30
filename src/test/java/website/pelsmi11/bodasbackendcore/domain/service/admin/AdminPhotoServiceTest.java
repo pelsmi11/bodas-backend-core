@@ -46,6 +46,8 @@ class AdminPhotoServiceTest {
     private PhotoFeedPublisher photoFeedPublisher;
     @Mock
     private website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository;
+    @Mock
+    private website.pelsmi11.bodasbackendcore.domain.service.photo.PhotoThumbnailService photoThumbnailService;
 
     @InjectMocks
     private AdminPhotoService adminPhotoService;
