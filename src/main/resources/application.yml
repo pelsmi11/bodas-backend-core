@@ -28,9 +28,6 @@ spring:
     aws:
       region:
         static: ${AWS_REGION}
-      credentials:
-        profile:
-          name: ${AWS_PROFILE}
       s3:
         region: ${AWS_REGION}
 
@@ -58,7 +55,7 @@ app:
   feed:
     heartbeat-ms: ${PHOTO_FEED_HEARTBEAT_MS:25000}
   cors:
-    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,https://bodas.pelsmi.website}
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,https://bodas.aws.pelsmi11.website}
   webhook:
     secret: ${moderation-webhook:${WEBHOOK_SECRET:}}
 
@@ -68,3 +65,11 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+# /actuator/health/liveness is the ALB + Docker health check: public and
+# independent of DB/Redis, so a dependency outage doesn't recycle every task.
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
