@@ -26,6 +26,8 @@ class ModerationServiceTest {
     private PhotoRepository photoRepository;
     @Mock
     private PhotoFeedPublisher photoFeedPublisher;
+    @Mock
+    private website.pelsmi11.bodasbackendcore.domain.service.photo.PhotoThumbnailService photoThumbnailService;
 
     @InjectMocks
     private ModerationService moderationService;
@@ -42,6 +44,7 @@ class ModerationServiceTest {
         assertThat(photo.getStatus()).isEqualTo(ModerationStatus.APPROVED);
         assertThat(photo.getModerationDetails()).containsEntry("reason", "inappropriate content");
         assertThat(photo.getModerationDetails()).containsEntry("source", "lambda-webhook");
+        verify(photoThumbnailService).ensureThumbnail(photo);
         verify(photoFeedPublisher).publishApprovedPhoto(photo);
     }
 
@@ -56,6 +59,7 @@ class ModerationServiceTest {
 
         assertThat(photo.getStatus()).isEqualTo(ModerationStatus.REJECTED);
         verify(photoFeedPublisher, never()).publishApprovedPhoto(any());
+        verify(photoThumbnailService, never()).ensureThumbnail(any());
     }
 
     @Test

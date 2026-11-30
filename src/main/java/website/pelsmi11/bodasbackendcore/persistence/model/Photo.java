@@ -73,5 +73,15 @@ public class Photo {
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
 
+    @Size(max = 512)
+    @Column(name = "thumbnail_s3_key", length = 512)
+    private String thumbnailS3Key;
+
+    @Column(name = "thumbnail_width")
+    private Integer thumbnailWidth;
+
+    @Column(name = "thumbnail_height")
+    private Integer thumbnailHeight;
+
 
 }
