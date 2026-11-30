@@ -84,6 +84,43 @@ class PhotoThumbnailServiceTest {
         assertThat(decoded.getWidth()).isEqualTo(1080);
     }
 
+    /** Inserts a minimal EXIF APP1 segment (big-endian TIFF, one Orientation tag) right after SOI. */
+    private static byte[] withExifOrientation(byte[] jpeg, int orientation) {
+        byte[] app1 = {
+                (byte) 0xFF, (byte) 0xE1, 0x00, 0x22,                 // APP1, length 34
+                'E', 'x', 'i', 'f', 0x00, 0x00,                       // Exif header
+                'M', 'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,         // TIFF header, IFD0 at 8
+                0x00, 0x01,                                           // 1 entry
+                0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01,       // Orientation, SHORT, count 1
+                0x00, (byte) orientation, 0x00, 0x00,                 // value
+                0x00, 0x00, 0x00, 0x00                                // no next IFD
+        };
+        byte[] out = new byte[jpeg.length + app1.length];
+        System.arraycopy(jpeg, 0, out, 0, 2);                        // SOI
+        System.arraycopy(app1, 0, out, 2, app1.length);
+        System.arraycopy(jpeg, 2, out, 2 + app1.length, jpeg.length - 2);
+        return out;
+    }
+
+    @Test
+    void render_appliesExifOrientationFromPhoneCameras() throws IOException {
+        // 400x200 landscape pixels whose left half is coloured, tagged "rotate 90° CW" (Orientation=6),
+        // the way phones store portrait shots.
+        byte[] portraitShot = withExifOrientation(image(400, 200, "jpg", BufferedImage.TYPE_INT_RGB), 6);
+
+        PhotoThumbnailService.Thumbnail t = PhotoThumbnailService.render(portraitShot, Long.MAX_VALUE);
+
+        assertThat(t.width()).isEqualTo(200);
+        assertThat(t.height()).isEqualTo(400);
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(t.jpeg()));
+        assertThat(decoded.getWidth()).isEqualTo(200);
+        // After a clockwise turn the coloured left half ends up on top.
+        Color top = new Color(decoded.getRGB(100, 50));
+        Color bottom = new Color(decoded.getRGB(100, 350));
+        assertThat(top.getRed()).isGreaterThan(150);
+        assertThat(bottom.getRed()).isLessThan(60);
+    }
+
     @Test
     void render_neverUpscalesSmallImagesAndFlattensAlpha() throws IOException {
         PhotoThumbnailService.Thumbnail t =

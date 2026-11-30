@@ -48,6 +48,8 @@ class AdminPhotoServiceTest {
     private website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository;
     @Mock
     private website.pelsmi11.bodasbackendcore.domain.service.photo.PhotoThumbnailService photoThumbnailService;
+    @Mock
+    private website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoReadUrlService photoReadUrlService;
 
     @InjectMocks
     private AdminPhotoService adminPhotoService;
@@ -79,6 +81,38 @@ class AdminPhotoServiceTest {
         when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(ownedPhoto(ModerationStatus.PENDING)));
         AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
         assertThat(dto.id()).isEqualTo(PHOTO_ID);
+    }
+
+    @Test
+    void findById_withThumbnail_listsThumbnailAndKeepsOriginalForDetail() {
+        Photo photo = ownedPhoto(ModerationStatus.APPROVED);
+        photo.setThumbnailS3Key("thumbnails/k.jpg");
+        photo.setThumbnailWidth(1080);
+        photo.setThumbnailHeight(720);
+        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(photo));
+        when(photoReadUrlService.createReadUrl(photo.getS3Key())).thenReturn("https://s3/original");
+        when(photoReadUrlService.createReadUrl("thumbnails/k.jpg")).thenReturn("https://s3/thumb");
+
+        AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
+
+        assertThat(dto.imageUrl()).isEqualTo("https://s3/original");
+        assertThat(dto.thumbnailUrl()).isEqualTo("https://s3/thumb");
+        assertThat(dto.thumbnailWidth()).isEqualTo(1080);
+        assertThat(dto.thumbnailHeight()).isEqualTo(720);
+    }
+
+    @Test
+    void findById_withoutThumbnail_fallsBackToOriginal() {
+        Photo photo = ownedPhoto(ModerationStatus.PENDING);
+        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(photo));
+        when(photoReadUrlService.createReadUrl(photo.getS3Key())).thenReturn("https://s3/original");
+
+        AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
+
+        assertThat(dto.imageUrl()).isEqualTo("https://s3/original");
+        assertThat(dto.thumbnailUrl()).isEqualTo("https://s3/original");
+        assertThat(dto.thumbnailWidth()).isNull();
+        assertThat(dto.thumbnailHeight()).isNull();
     }
 
     @Test

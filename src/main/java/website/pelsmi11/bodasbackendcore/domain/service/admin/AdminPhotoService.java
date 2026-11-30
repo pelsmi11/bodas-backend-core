@@ -10,6 +10,7 @@ import website.pelsmi11.bodasbackendcore.domain.dto.admin.PhotoModerationRequest
 import website.pelsmi11.bodasbackendcore.domain.dto.admin.PhotoStatusUpdateRequest;
 import website.pelsmi11.bodasbackendcore.domain.exception.CustomErrorException;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoFeedPublisher;
+import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoReadUrlService;
 import website.pelsmi11.bodasbackendcore.domain.service.photo.PhotoThumbnailService;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.Photo;
@@ -32,17 +33,20 @@ public class AdminPhotoService {
     private final PhotoFeedPublisher photoFeedPublisher;
     private final website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository;
     private final PhotoThumbnailService photoThumbnailService;
+    private final PhotoReadUrlService photoReadUrlService;
 
     public AdminPhotoService(
             PhotoRepository photoRepository,
             PhotoFeedPublisher photoFeedPublisher,
             website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository eventRepository,
-            PhotoThumbnailService photoThumbnailService
+            PhotoThumbnailService photoThumbnailService,
+            PhotoReadUrlService photoReadUrlService
     ) {
         this.photoRepository = photoRepository;
         this.photoFeedPublisher = photoFeedPublisher;
         this.eventRepository = eventRepository;
         this.photoThumbnailService = photoThumbnailService;
+        this.photoReadUrlService = photoReadUrlService;
     }
 
     /** Ownership scope: the photo's event must be administered by the caller. */
@@ -191,6 +195,8 @@ public class AdminPhotoService {
     }
 
     private AdminPhotoDto toDto(Photo photo) {
+        String imageUrl = photoReadUrlService.createReadUrl(photo.getS3Key());
+        boolean hasThumbnail = photo.getThumbnailS3Key() != null;
         return new AdminPhotoDto(
                 photo.getId(),
                 photo.getS3Key(),
@@ -204,7 +210,11 @@ public class AdminPhotoService {
                 photo.getModeratedAt(),
                 photo.getModeratedBy(),
                 photo.getModerationDetails(),
-                photo.getDeletedAt()
+                photo.getDeletedAt(),
+                imageUrl,
+                hasThumbnail ? photoReadUrlService.createReadUrl(photo.getThumbnailS3Key()) : imageUrl,
+                hasThumbnail ? photo.getThumbnailWidth() : null,
+                hasThumbnail ? photo.getThumbnailHeight() : null
         );
     }
 }
