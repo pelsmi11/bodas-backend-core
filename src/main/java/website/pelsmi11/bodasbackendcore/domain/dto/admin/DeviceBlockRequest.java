@@ -11,6 +11,4 @@ public class DeviceBlockRequest {
 
     @NotEmpty
     private List<UUID> guestUuids;
-
-    private Boolean blocked;
 }

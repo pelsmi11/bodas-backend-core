@@ -10,9 +10,11 @@ import org.springframework.data.redis.listener.PatternTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import website.pelsmi11.bodasbackendcore.domain.dto.PhotoFeedEvent;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoFeedMapper;
+import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoFeedPublisher;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.EventFeedStreamService;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Subscribes to Redis feed channels and dispatches messages to active SSE clients.
@@ -33,6 +35,11 @@ public class RedisConfig {
                 String body = new String(message.getBody(), StandardCharsets.UTF_8);
                 String eventToken = extractEventToken(channel);
 
+                if (channel.startsWith(PhotoFeedPublisher.REMOVED_CHANNEL_PREFIX)) {
+                    eventFeedStreamService.dispatchRemovedPhoto(eventToken, body);
+                    return;
+                }
+
                 PhotoFeedEvent payload = objectMapper.readValue(body, PhotoFeedEvent.class);
                 eventFeedStreamService.dispatchNewPhoto(eventToken, photoFeedMapper.toPublicDto(payload));
             } catch (Exception ignored) {
@@ -49,7 +56,9 @@ public class RedisConfig {
     ) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
-        container.addMessageListener(feedMessageListener, new PatternTopic("event-feed:*"));
+        container.addMessageListener(feedMessageListener, List.of(
+                new PatternTopic(PhotoFeedPublisher.FEED_CHANNEL_PREFIX + "*"),
+                new PatternTopic(PhotoFeedPublisher.REMOVED_CHANNEL_PREFIX + "*")));
         return container;
     }
 

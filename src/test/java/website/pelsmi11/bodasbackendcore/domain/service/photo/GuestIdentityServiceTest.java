@@ -82,16 +82,6 @@ class GuestIdentityServiceTest {
     }
 
     @Test
-    void resolveAnonymous_blockedDevice_throws403() {
-        UserDevice blocked = TestDataFactory.userDevice(GUEST_UUID, TestDataFactory.user(), true);
-        when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(blocked));
-
-        assertThatThrownBy(() -> guestIdentityService.resolveUserDevice(GUEST_UUID.toString(), null))
-                .isInstanceOf(CustomErrorException.class)
-                .hasMessage("Device blocked");
-    }
-
-    @Test
     void resolveAuthenticated_newUserNewDevice_createsBoth() {
         when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.empty());
         when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.empty());
@@ -125,7 +115,7 @@ class GuestIdentityServiceTest {
     @Test
     void resolveAuthenticated_existingUserExistingDeviceSameUser_touches() {
         User existingUser = TestDataFactory.user(1, COGNITO_ID);
-        UserDevice existingDevice = TestDataFactory.userDevice(GUEST_UUID, existingUser, false);
+        UserDevice existingDevice = TestDataFactory.userDevice(GUEST_UUID, existingUser);
         when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.of(existingUser));
         when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(existingDevice));
         when(userDeviceRepository.save(any(UserDevice.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -140,7 +130,7 @@ class GuestIdentityServiceTest {
     void resolveAuthenticated_deviceLinkedToOtherUser_throws409() {
         User cognitoUser = TestDataFactory.user(1, COGNITO_ID);
         User otherUser = TestDataFactory.user(2, "other-cognito");
-        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, otherUser, false);
+        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, otherUser);
         when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.of(cognitoUser));
         when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(device));
 
@@ -152,7 +142,7 @@ class GuestIdentityServiceTest {
     @Test
     void resolveAuthenticated_migrationAnonymousToAuth_assignsCognitoToDeviceUser() {
         User anonymousUser = TestDataFactory.user(1, null);
-        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, anonymousUser, false);
+        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, anonymousUser);
         when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.empty());
         when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(device));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -167,24 +157,13 @@ class GuestIdentityServiceTest {
     @Test
     void resolveAuthenticated_deviceBelongsToDifferentCognito_throws409() {
         User deviceUser = TestDataFactory.user(1, "existing-cognito");
-        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, deviceUser, false);
+        UserDevice device = TestDataFactory.userDevice(GUEST_UUID, deviceUser);
         when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.empty());
         when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(device));
 
         assertThatThrownBy(() -> guestIdentityService.resolveUserDevice(GUEST_UUID.toString(), COGNITO_ID))
                 .isInstanceOf(CustomErrorException.class)
                 .hasMessageContaining("different account");
-    }
-
-    @Test
-    void resolveAuthenticated_blockedDevice_throws403() {
-        UserDevice blocked = TestDataFactory.userDevice(GUEST_UUID, TestDataFactory.user(), true);
-        when(userRepository.findFirstByCognitoId(COGNITO_ID)).thenReturn(Optional.empty());
-        when(userDeviceRepository.findById(GUEST_UUID)).thenReturn(Optional.of(blocked));
-
-        assertThatThrownBy(() -> guestIdentityService.resolveUserDevice(GUEST_UUID.toString(), COGNITO_ID))
-                .isInstanceOf(CustomErrorException.class)
-                .hasMessage("Device blocked");
     }
 
     @Test

@@ -17,6 +17,8 @@ import website.pelsmi11.bodasbackendcore.persistence.model.Event;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.Photo;
 import website.pelsmi11.bodasbackendcore.persistence.model.UserDevice;
+import website.pelsmi11.bodasbackendcore.persistence.repository.EventDeviceBlockRepository;
+import website.pelsmi11.bodasbackendcore.persistence.repository.EventParticipantRepository;
 import website.pelsmi11.bodasbackendcore.persistence.repository.PhotoRepository;
 
 import java.time.Duration;
@@ -35,6 +37,8 @@ public class PhotoService {
     private final GuestIdentityService guestIdentityService;
     private final PhotoKeyFactory photoKeyFactory;
     private final S3PhotoValidator s3PhotoValidator;
+    private final EventDeviceBlockRepository eventDeviceBlockRepository;
+    private final EventParticipantRepository eventParticipantRepository;
 
     @Value("${app.s3.bucket-name}")
     private String bucketName;
@@ -45,7 +49,9 @@ public class PhotoService {
             EventResolver eventResolver,
             GuestIdentityService guestIdentityService,
             PhotoKeyFactory photoKeyFactory,
-            S3PhotoValidator s3PhotoValidator
+            S3PhotoValidator s3PhotoValidator,
+            EventDeviceBlockRepository eventDeviceBlockRepository,
+            EventParticipantRepository eventParticipantRepository
     ) {
         this.s3Template = s3Template;
         this.photoRepository = photoRepository;
@@ -53,6 +59,8 @@ public class PhotoService {
         this.guestIdentityService = guestIdentityService;
         this.photoKeyFactory = photoKeyFactory;
         this.s3PhotoValidator = s3PhotoValidator;
+        this.eventDeviceBlockRepository = eventDeviceBlockRepository;
+        this.eventParticipantRepository = eventParticipantRepository;
     }
 
     /**
@@ -68,6 +76,7 @@ public class PhotoService {
     ) {
         Event event = eventResolver.findActiveEvent(eventToken);
         UserDevice userDevice = guestIdentityService.resolveUserDevice(guestIdRaw, cognitoId);
+        ensureNotBlocked(event, userDevice);
         s3PhotoValidator.validateContentType(contentType);
 
         String s3Key = photoKeyFactory.buildUploadKey(event.getToken(), userDevice.getGuestUuid(), fileName);
@@ -89,6 +98,7 @@ public class PhotoService {
     public PhotoConfirmationResponse registerPendingPhoto(PhotoConfirmRequest request, String cognitoId) {
         Event event = eventResolver.findActiveEvent(request.getEventToken());
         UserDevice userDevice = guestIdentityService.resolveUserDevice(request.getGuestId(), cognitoId);
+        ensureNotBlocked(event, userDevice);
 
         if (!photoKeyFactory.belongsToGuestAndEvent(request.getS3Key(), event.getToken(), userDevice.getGuestUuid())) {
             throw CustomErrorException.handlerCustomError("Photo does not belong to the specified event or device", HttpStatus.BAD_REQUEST);
@@ -105,6 +115,8 @@ public class PhotoService {
                 request.getS3Key()
         );
 
+        eventParticipantRepository.upsertParticipant(event.getId(), userDevice.getUser().getId());
+
         Photo photo = photoRepository.findFirstByS3Key(request.getS3Key())
                 .orElseThrow(() -> CustomErrorException.handlerCustomError(
                         "Failed to register uploaded photo",
@@ -113,5 +125,11 @@ public class PhotoService {
 
         ModerationStatus status = photo.getStatus() != null ? photo.getStatus() : ModerationStatus.PENDING;
         return new PhotoConfirmationResponse(photo.getId().toString(), status);
+    }
+
+    private void ensureNotBlocked(Event event, UserDevice device) {
+        if (eventDeviceBlockRepository.existsByEventIdAndGuestUuid(event.getId(), device.getGuestUuid())) {
+            throw CustomErrorException.handlerCustomError("Device blocked", HttpStatus.FORBIDDEN);
+        }
     }
 }

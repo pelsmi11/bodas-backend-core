@@ -1,0 +1,19 @@
+package website.pelsmi11.bodasbackendcore.persistence.model;
+
+public enum AdminAction {
+    EVENT_CREATED,
+    EVENT_UPDATED,
+    EVENT_TOKEN_REGENERATED,
+    EVENT_ACTIVATED,
+    EVENT_DEACTIVATED,
+    EVENT_ARCHIVED,
+    PHOTOS_EXPORTED,
+    PHOTO_APPROVED,
+    PHOTO_REJECTED,
+    PHOTO_REOPENED,
+    PHOTO_DELETED,
+    DEVICE_BLOCKED,
+    DEVICE_UNBLOCKED,
+    ADMIN_GRANTED,
+    ADMIN_REVOKED
+}

@@ -3,11 +3,14 @@ package website.pelsmi11.bodasbackendcore.persistence.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.Photo;
+
+import jakarta.persistence.LockModeType;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -17,6 +20,11 @@ import java.util.UUID;
 public interface PhotoRepository extends JpaRepository<Photo, UUID> {
 
     Optional<Photo> findFirstByS3Key(String s3Key);
+
+    /** Row-locked read so an AI verdict cannot overwrite a concurrent admin decision. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Photo p WHERE p.s3Key = :s3Key")
+    Optional<Photo> findByS3KeyForUpdate(@Param("s3Key") String s3Key);
 
     List<Photo> findByEventTokenAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
             String eventToken,
@@ -46,26 +54,37 @@ public interface PhotoRepository extends JpaRepository<Photo, UUID> {
 
     Page<Photo> findByStatusAndDeletedAtIsNullOrderByUploadedAtDesc(ModerationStatus status, Pageable pageable);
 
-    long countByEventId(Integer eventId);
+    long countByEventIdAndDeletedAtIsNull(Integer eventId);
 
-    long countByEventIdAndStatus(Integer eventId, ModerationStatus status);
+    long countByEventIdAndStatusAndDeletedAtIsNull(Integer eventId, ModerationStatus status);
 
     long countByEventIdAndDeletedAtIsNotNull(Integer eventId);
 
-    List<Photo> findByIdIn(List<UUID> ids);
+    /** Row-locked so concurrent admins and the AI verdict cannot overwrite each other. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Photo p WHERE p.id IN :ids ORDER BY p.id")
+    List<Photo> findByIdInForUpdate(@Param("ids") java.util.Collection<UUID> ids);
 
-    @Modifying
-    @Query("UPDATE Photo p SET p.deletedAt = :deletedAt WHERE p.id IN :ids AND p.deletedAt IS NULL")
-    int softDeleteByIds(@Param("ids") List<UUID> ids, @Param("deletedAt") OffsetDateTime deletedAt);
+    @Query("""
+            SELECT p.s3Key FROM Photo p
+            WHERE p.event.id = :eventId AND p.status = :status AND p.deletedAt IS NULL
+            ORDER BY p.uploadedAt
+            """)
+    List<String> findS3Keys(@Param("eventId") Integer eventId, @Param("status") ModerationStatus status);
 
-    // ---- Ownership-scoped queries (admin caller = event admin_id) -----------
+    @Query(value = """
+            SELECT date_trunc('hour', uploaded_at) AS hour, COUNT(*) AS uploads
+            FROM photos
+            WHERE event_id = :eventId AND deleted_at IS NULL
+            GROUP BY 1 ORDER BY 1
+            """, nativeQuery = true)
+    List<UploadsPerHour> countUploadsPerHour(@Param("eventId") Integer eventId);
 
-    Page<Photo> findByEvent_AdminIdAndDeletedAtIsNullOrderByUploadedAtDesc(String adminId, Pageable pageable);
+    interface UploadsPerHour {
+        java.time.Instant getHour();
 
-    Page<Photo> findByEvent_AdminIdAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
-            String adminId, ModerationStatus status, Pageable pageable);
-
-    boolean existsByIdAndEvent_AdminId(UUID id, String adminId);
+        long getUploads();
+    }
 
     /** Events where the device uploaded photos (participation reconciliation). */
     @org.springframework.data.jpa.repository.Query(
@@ -77,10 +96,4 @@ public interface PhotoRepository extends JpaRepository<Photo, UUID> {
     @Query("UPDATE Photo p SET p.user.id = :toUserId WHERE p.user.id = :fromUserId")
     int transferPhotosBetweenUsers(@Param("fromUserId") Integer fromUserId, @Param("toUserId") Integer toUserId);
 
-
-    List<Photo> findByEvent_AdminIdIn(java.util.Collection<String> adminIds);
-
-    long countByEvent_AdminIdAndStatus(String adminId, ModerationStatus status);
-
-    long countByEvent_AdminIdAndDeletedAtIsNotNull(String adminId);
 }

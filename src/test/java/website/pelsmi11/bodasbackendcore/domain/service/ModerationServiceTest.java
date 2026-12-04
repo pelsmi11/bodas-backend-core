@@ -35,7 +35,7 @@ class ModerationServiceTest {
     @Test
     void processModerationResult_approvedWithReason_setsStatusAndPublishes() {
         Photo photo = TestDataFactory.photo();
-        when(photoRepository.findFirstByS3Key(photo.getS3Key())).thenReturn(Optional.of(photo));
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
         when(photoRepository.save(any(Photo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         moderationService.processModerationResult(
@@ -51,7 +51,7 @@ class ModerationServiceTest {
     @Test
     void processModerationResult_rejected_doesNotPublish() {
         Photo photo = TestDataFactory.photo();
-        when(photoRepository.findFirstByS3Key(photo.getS3Key())).thenReturn(Optional.of(photo));
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
         when(photoRepository.save(any(Photo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         moderationService.processModerationResult(
@@ -65,7 +65,7 @@ class ModerationServiceTest {
     @Test
     void processModerationResult_blankReason_doesNotSetDetails() {
         Photo photo = TestDataFactory.photo();
-        when(photoRepository.findFirstByS3Key(photo.getS3Key())).thenReturn(Optional.of(photo));
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
         when(photoRepository.save(any(Photo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         moderationService.processModerationResult(
@@ -78,7 +78,7 @@ class ModerationServiceTest {
     @Test
     void processModerationResult_nullReason_doesNotSetDetails() {
         Photo photo = TestDataFactory.photo();
-        when(photoRepository.findFirstByS3Key(photo.getS3Key())).thenReturn(Optional.of(photo));
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
         when(photoRepository.save(any(Photo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         moderationService.processModerationResult(
@@ -90,7 +90,7 @@ class ModerationServiceTest {
 
     @Test
     void processModerationResult_photoNotFound_throws404() {
-        when(photoRepository.findFirstByS3Key("missing-key")).thenReturn(Optional.empty());
+        when(photoRepository.findByS3KeyForUpdate("missing-key")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> moderationService.processModerationResult(
                 new ModerationWebhookRequest("missing-key", true, null)))
@@ -98,5 +98,30 @@ class ModerationServiceTest {
                 .hasMessage("Photo not found");
 
         verify(photoFeedPublisher, never()).publishApprovedPhoto(any());
+    }
+
+    @Test
+    void processModerationResult_alreadyDecided_isIgnored() {
+        Photo photo = TestDataFactory.photo();
+        photo.setStatus(ModerationStatus.REJECTED);
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
+
+        moderationService.processModerationResult(new ModerationWebhookRequest(photo.getS3Key(), true, "ok"));
+
+        assertThat(photo.getStatus()).isEqualTo(ModerationStatus.REJECTED);
+        verify(photoRepository, never()).save(any());
+        verifyNoInteractions(photoFeedPublisher, photoThumbnailService);
+    }
+
+    @Test
+    void processModerationResult_deletedPhoto_isIgnored() {
+        Photo photo = TestDataFactory.photo();
+        photo.setDeletedAt(java.time.OffsetDateTime.now());
+        when(photoRepository.findByS3KeyForUpdate(photo.getS3Key())).thenReturn(Optional.of(photo));
+
+        moderationService.processModerationResult(new ModerationWebhookRequest(photo.getS3Key(), true, "ok"));
+
+        assertThat(photo.getStatus()).isEqualTo(ModerationStatus.PENDING);
+        verifyNoInteractions(photoFeedPublisher, photoThumbnailService);
     }
 }

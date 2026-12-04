@@ -204,6 +204,8 @@ public class SessionBootstrapService {
                         participant.getEvent(), accountUser, participant.getJoinedAt(), participant.getLastAccessedAt()));
             }
         }
+        // The persistence context must not keep rows that reference the deleted user.
+        eventParticipantRepository.deleteAll(anonParticipations);
         // 4. Drop the merged anonymous duplicate row (photos/devices already moved).
         try {
             userRepository.delete(anonymousUser);
@@ -233,7 +235,7 @@ public class SessionBootstrapService {
             }
         });
         if ("ADMIN".equals(role)) {
-            eventRepository.findByAdminIdOrderByCreatedAtDesc(user.getCognitoId(), PageRequest.of(0, 100))
+            eventRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 100))
                     .forEach(event -> {
                         if (events.stream().noneMatch(e -> e.getEventId().equals(event.getId()))) {
                             events.add(new SessionEventDto(event.getId(), event.getName(), event.getToken(), "ADMIN"));

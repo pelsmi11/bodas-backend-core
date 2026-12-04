@@ -65,6 +65,12 @@ class BodasBackendCoreApplicationTests {
     @MockitoBean
     private website.pelsmi11.bodasbackendcore.persistence.repository.EventParticipantRepository eventParticipantRepository;
 
+    @MockitoBean
+    private website.pelsmi11.bodasbackendcore.persistence.repository.EventDeviceBlockRepository eventDeviceBlockRepository;
+
+    @MockitoBean
+    private website.pelsmi11.bodasbackendcore.persistence.repository.AdminAuditRepository adminAuditRepository;
+
     // T006-fix: the REAL session services must be registered by component
     // scanning; only their repository/client dependencies are mocked above and
     // below (CognitoIdentityProviderClient stays mocked — offline-safe).

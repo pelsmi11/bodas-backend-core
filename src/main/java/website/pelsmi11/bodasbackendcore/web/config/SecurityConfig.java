@@ -28,6 +28,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/*/feed").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/*/stream").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/exports/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/health/feed").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()

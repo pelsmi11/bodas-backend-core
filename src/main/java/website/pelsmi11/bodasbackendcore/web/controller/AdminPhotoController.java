@@ -40,18 +40,15 @@ public class AdminPhotoController {
         this.jwtSubjectExtractor = jwtSubjectExtractor;
     }
 
-    /** Scoped to events administered by the caller (no global pending queue). */
     @GetMapping("/pending")
-    public ApiResponse<Page<AdminPhotoDto>> findPending(
-            @AuthenticationPrincipal Jwt jwt,
-            @PageableDefault(size = 20, sort = "uploadedAt,desc") Pageable pageable
+    public ApiResponse<Page<AdminPhotoDto>> findPending(@PageableDefault(size = 20) Pageable pageable
     ) {
-        return ApiResponse.ok(adminPhotoService.findPending(jwtSubjectExtractor.requireSub(jwt), pageable));
+        return ApiResponse.ok(adminPhotoService.findPending(pageable));
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<AdminPhotoDto> findById(@AuthenticationPrincipal Jwt jwt, @PathVariable java.util.UUID id) {
-        return ApiResponse.ok(adminPhotoService.findById(jwtSubjectExtractor.requireSub(jwt), id));
+    public ApiResponse<AdminPhotoDto> findById(@PathVariable java.util.UUID id) {
+        return ApiResponse.ok(adminPhotoService.findById(id));
     }
 
     @PatchMapping("/{id}/status")

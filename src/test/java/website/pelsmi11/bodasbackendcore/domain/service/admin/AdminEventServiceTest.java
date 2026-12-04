@@ -30,11 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-/**
- * Ownership semantics (spec 001 T025): every operation is scoped to
- * events.admin_id == caller sub; browser-supplied adminId is ignored; foreign
- * event access is indistinguishable from missing (404).
- */
+/** Any ADMIN manages every event (spec 001, amended 2026-12). */
 @ExtendWith(MockitoExtension.class)
 class AdminEventServiceTest {
 
@@ -47,15 +43,14 @@ class AdminEventServiceTest {
     @Mock
     private EventTokenGenerator tokenGenerator;
 
+    @Mock
+    private AdminAuditService audit;
+
     @InjectMocks
     private AdminEventService adminEventService;
 
-    private Event ownedEvent() {
-        return TestDataFactory.event(1, TestDataFactory.TEST_EVENT_TOKEN, true);
-    }
-
-    private Event foreignEvent() {
-        Event event = TestDataFactory.event(2, "tok-foreign", true);
+    private Event otherAdminsEvent() {
+        Event event = TestDataFactory.event(1, TestDataFactory.TEST_EVENT_TOKEN, true);
         event.setAdminId("other-admin-sub");
         return event;
     }
@@ -70,7 +65,7 @@ class AdminEventServiceTest {
             e.setId(1);
             return e;
         });
-        when(photoRepository.countByEventId(1)).thenReturn(0L);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(0L);
 
         EventResponse response = adminEventService.create(request, SUB);
 
@@ -88,48 +83,39 @@ class AdminEventServiceTest {
             e.setId(1);
             return e;
         });
-        when(photoRepository.countByEventId(1)).thenReturn(0L);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(0L);
 
         EventResponse response = adminEventService.create(request, SUB);
         assertThat(response.adminId()).isEqualTo(SUB);
     }
 
     @Test
-    void findAll_scopesByAdminId() {
+    void findAll_listsEventsOfEveryAdmin() {
         Pageable pageable = PageRequest.of(0, 20);
-        Page<Event> page = new PageImpl<>(List.of(ownedEvent()));
-        when(eventRepository.findByAdminIdOrderByCreatedAtDesc(SUB, pageable)).thenReturn(page);
-        when(photoRepository.countByEventId(1)).thenReturn(2L);
+        Page<Event> page = new PageImpl<>(List.of(otherAdminsEvent()));
+        when(eventRepository.findAllByOrderByCreatedAtDesc(pageable)).thenReturn(page);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(2L);
 
-        Page<EventResponse> result = adminEventService.findAll(SUB, null, null, pageable);
+        Page<EventResponse> result = adminEventService.findAll(null, null, pageable);
 
         assertThat(result.getContent()).hasSize(1);
-        verify(eventRepository).findByAdminIdOrderByCreatedAtDesc(SUB, pageable);
+        verify(eventRepository).findAllByOrderByCreatedAtDesc(pageable);
     }
 
     @Test
     void findById_ownedEvent_returnsResponse() {
-        when(eventRepository.findById(1)).thenReturn(Optional.of(ownedEvent()));
-        when(photoRepository.countByEventId(1)).thenReturn(1L);
+        when(eventRepository.findById(1)).thenReturn(Optional.of(otherAdminsEvent()));
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(1L);
 
-        EventResponse response = adminEventService.findById(SUB, 1);
+        EventResponse response = adminEventService.findById(1);
         assertThat(response.id()).isEqualTo(1);
     }
 
     @Test
-    void findById_foreignEvent_returns404() {
-        when(eventRepository.findById(2)).thenReturn(Optional.of(foreignEvent()));
-
-        assertThatThrownBy(() -> adminEventService.findById(SUB, 2))
-                .isInstanceOf(CustomErrorException.class)
-                .hasMessageContaining("Event not found");
-    }
-
-    @Test
     void update_ownedEvent_appliesChanges() {
-        when(eventRepository.findById(1)).thenReturn(Optional.of(ownedEvent()));
+        when(eventRepository.findById(1)).thenReturn(Optional.of(otherAdminsEvent()));
         when(eventRepository.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(photoRepository.countByEventId(1)).thenReturn(1L);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(1L);
 
         EventUpdateRequest request = new EventUpdateRequest();
         request.setName("Nuevo nombre");
@@ -138,16 +124,8 @@ class AdminEventServiceTest {
     }
 
     @Test
-    void update_foreignEvent_returns404() {
-        when(eventRepository.findById(2)).thenReturn(Optional.of(foreignEvent()));
-        assertThatThrownBy(() -> adminEventService.update(SUB, 2, new EventUpdateRequest()))
-                .isInstanceOf(CustomErrorException.class)
-                .hasMessageContaining("Event not found");
-    }
-
-    @Test
     void regenerateToken_ownedEvent_rotates() {
-        when(eventRepository.findById(1)).thenReturn(Optional.of(ownedEvent()));
+        when(eventRepository.findById(1)).thenReturn(Optional.of(otherAdminsEvent()));
         when(tokenGenerator.generateUniqueToken()).thenReturn("newtoken1");
         when(eventRepository.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -156,17 +134,10 @@ class AdminEventServiceTest {
     }
 
     @Test
-    void regenerateToken_foreignEvent_returns404() {
-        when(eventRepository.findById(2)).thenReturn(Optional.of(foreignEvent()));
-        assertThatThrownBy(() -> adminEventService.regenerateToken(SUB, 2))
-                .isInstanceOf(CustomErrorException.class);
-    }
-
-    @Test
     void setActive_ownedEvent_changesStatus() {
-        when(eventRepository.findById(1)).thenReturn(Optional.of(ownedEvent()));
+        when(eventRepository.findById(1)).thenReturn(Optional.of(otherAdminsEvent()));
         when(eventRepository.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(photoRepository.countByEventId(1)).thenReturn(0L);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(0L);
 
         EventResponse response = adminEventService.setActive(SUB, 1, false);
         assertThat(response.isActive()).isFalse();
@@ -174,7 +145,7 @@ class AdminEventServiceTest {
 
     @Test
     void delete_ownedEvent_archives() {
-        Event event = ownedEvent();
+        Event event = otherAdminsEvent();
         when(eventRepository.findById(1)).thenReturn(Optional.of(event));
         when(eventRepository.save(any(Event.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -182,25 +153,28 @@ class AdminEventServiceTest {
 
         assertThat(event.getStatus()).isEqualTo(EventStatus.ARCHIVED);
         assertThat(event.getIsActive()).isFalse();
-    }
-
-    @Test
-    void delete_foreignEvent_returns404() {
-        when(eventRepository.findById(2)).thenReturn(Optional.of(foreignEvent()));
-        assertThatThrownBy(() -> adminEventService.delete(SUB, 2))
-                .isInstanceOf(CustomErrorException.class);
+        verify(audit).record(SUB, website.pelsmi11.bodasbackendcore.persistence.model.AdminAction.EVENT_ARCHIVED, 1, event.getName());
     }
 
     @Test
     void getStats_ownedEvent_counts() {
-        when(eventRepository.findById(1)).thenReturn(Optional.of(ownedEvent()));
-        when(photoRepository.countByEventId(1)).thenReturn(5L);
-        when(photoRepository.countByEventIdAndStatus(1, ModerationStatus.PENDING)).thenReturn(2L);
-        when(photoRepository.countByEventIdAndStatus(1, ModerationStatus.APPROVED)).thenReturn(2L);
-        when(photoRepository.countByEventIdAndStatus(1, ModerationStatus.REJECTED)).thenReturn(1L);
+        when(eventRepository.findById(1)).thenReturn(Optional.of(otherAdminsEvent()));
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(5L);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(1, ModerationStatus.PENDING)).thenReturn(2L);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(1, ModerationStatus.APPROVED)).thenReturn(2L);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(1, ModerationStatus.REJECTED)).thenReturn(1L);
         when(photoRepository.countByEventIdAndDeletedAtIsNotNull(1)).thenReturn(0L);
 
-        EventPhotoStatsDto stats = adminEventService.getStats(SUB, 1);
+        EventPhotoStatsDto stats = adminEventService.getStats(1);
         assertThat(stats.total()).isEqualTo(5L);
+    }
+
+    @Test
+    void missingEvent_returns404() {
+        when(eventRepository.findById(9)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> adminEventService.delete(SUB, 9))
+                .isInstanceOf(CustomErrorException.class)
+                .hasMessageContaining("Event not found");
     }
 }

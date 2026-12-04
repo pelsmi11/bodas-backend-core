@@ -1,5 +1,14 @@
 package website.pelsmi11.bodasbackendcore.web.controller;
 
+import java.util.List;
+import org.springframework.data.domain.PageRequest;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.DeviceBlockRequest;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventDeviceDto;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.ExportTicketDto;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.UploadsPerHourDto;
+import website.pelsmi11.bodasbackendcore.domain.service.admin.AdminUserService;
+import website.pelsmi11.bodasbackendcore.domain.service.admin.PhotoExportService;
+
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,15 +47,21 @@ public class AdminEventController {
 
     private final AdminEventService adminEventService;
     private final AdminPhotoService adminPhotoService;
+    private final AdminUserService adminUserService;
+    private final PhotoExportService photoExportService;
     private final JwtSubjectExtractor jwtSubjectExtractor;
 
     public AdminEventController(
             AdminEventService adminEventService,
             AdminPhotoService adminPhotoService,
+            AdminUserService adminUserService,
+            PhotoExportService photoExportService,
             JwtSubjectExtractor jwtSubjectExtractor
     ) {
         this.adminEventService = adminEventService;
         this.adminPhotoService = adminPhotoService;
+        this.adminUserService = adminUserService;
+        this.photoExportService = photoExportService;
         this.jwtSubjectExtractor = jwtSubjectExtractor;
     }
 
@@ -60,18 +75,16 @@ public class AdminEventController {
     }
 
     @GetMapping
-    public ApiResponse<Page<EventResponse>> findAll(
-            @AuthenticationPrincipal Jwt jwt,
-            @RequestParam(required = false) String search,
+    public ApiResponse<Page<EventResponse>> findAll(@RequestParam(required = false) String search,
             @RequestParam(required = false) EventStatus status,
-            @PageableDefault(size = 20, sort = "createdAt,desc") Pageable pageable
+            @PageableDefault(size = 20) Pageable pageable
     ) {
-        return ApiResponse.ok(adminEventService.findAll(jwtSubjectExtractor.requireSub(jwt), search, status, pageable));
+        return ApiResponse.ok(adminEventService.findAll(search, status, pageable));
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<EventResponse> findById(@AuthenticationPrincipal Jwt jwt, @PathVariable Integer id) {
-        return ApiResponse.ok(adminEventService.findById(jwtSubjectExtractor.requireSub(jwt), id));
+    public ApiResponse<EventResponse> findById(@PathVariable Integer id) {
+        return ApiResponse.ok(adminEventService.findById(id));
     }
 
     @PatchMapping("/{id}")
@@ -99,19 +112,50 @@ public class AdminEventController {
     }
 
     @GetMapping("/{id}/stats")
-    public ApiResponse<EventPhotoStatsDto> getStats(@AuthenticationPrincipal Jwt jwt, @PathVariable Integer id) {
-        return ApiResponse.ok(adminEventService.getStats(jwtSubjectExtractor.requireSub(jwt), id));
+    public ApiResponse<EventPhotoStatsDto> getStats(@PathVariable Integer id) {
+        return ApiResponse.ok(adminEventService.getStats(id));
     }
 
     @GetMapping("/{id}/photos")
-    public ApiResponse<Page<AdminPhotoDto>> findEventPhotos(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable Integer id,
+    public ApiResponse<Page<AdminPhotoDto>> findEventPhotos(@PathVariable Integer id,
             @RequestParam(required = false) ModerationStatus status,
             @RequestParam(defaultValue = "false") boolean includeDeleted,
-            @PageableDefault(size = 20, sort = "uploadedAt,desc") Pageable pageable
+            @PageableDefault(size = 20) Pageable pageable
     ) {
-        return ApiResponse.ok(adminPhotoService.findByEvent(jwtSubjectExtractor.requireSub(jwt), id, status, includeDeleted, pageable));
+        return ApiResponse.ok(adminPhotoService.findByEvent(id, status, includeDeleted, pageable));
+    }
+
+    @GetMapping("/{id}/uploads-per-hour")
+    public ApiResponse<List<UploadsPerHourDto>> getUploadsPerHour(@PathVariable Integer id) {
+        return ApiResponse.ok(adminEventService.getUploadsPerHour(id));
+    }
+
+    @GetMapping("/{id}/devices")
+    public ApiResponse<Page<EventDeviceDto>> findDevices(@PathVariable Integer id, @PageableDefault(size = 20) Pageable pageable) {
+        return ApiResponse.ok(adminUserService.findEventDevices(id, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())));
+    }
+
+    @PostMapping("/{id}/devices/block")
+    public ApiResponse<Integer> blockDevices(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Integer id,
+            @Valid @RequestBody DeviceBlockRequest request
+    ) {
+        return ApiResponse.ok(adminUserService.setBlocked(jwtSubjectExtractor.requireSub(jwt), id, request, true));
+    }
+
+    @PostMapping("/{id}/devices/unblock")
+    public ApiResponse<Integer> unblockDevices(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Integer id,
+            @Valid @RequestBody DeviceBlockRequest request
+    ) {
+        return ApiResponse.ok(adminUserService.setBlocked(jwtSubjectExtractor.requireSub(jwt), id, request, false));
+    }
+
+    @PostMapping("/{id}/export-ticket")
+    public ApiResponse<ExportTicketDto> createExportTicket(@AuthenticationPrincipal Jwt jwt, @PathVariable Integer id) {
+        return ApiResponse.ok(photoExportService.createTicket(jwtSubjectExtractor.requireSub(jwt), id));
     }
 
     @DeleteMapping("/{id}")
