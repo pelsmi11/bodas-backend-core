@@ -40,6 +40,15 @@ public class EventFeedStreamService {
      * Pushes a "new-photo" event to all connected clients for an event.
      */
     public void dispatchNewPhoto(String eventToken, PhotoFeedDto payload) {
+        dispatch(eventToken, "new-photo", payload);
+    }
+
+    /** Tells connected clients to drop a photo that is no longer public. */
+    public void dispatchRemovedPhoto(String eventToken, String photoId) {
+        dispatch(eventToken, "photo-removed", Map.of("photoId", photoId));
+    }
+
+    private void dispatch(String eventToken, String name, Object payload) {
         List<SseEmitter> eventEmitters = emittersByEvent.get(eventToken);
         if (eventEmitters == null || eventEmitters.isEmpty()) {
             return;
@@ -47,7 +56,7 @@ public class EventFeedStreamService {
 
         for (SseEmitter emitter : eventEmitters) {
             try {
-                emitter.send(SseEmitter.event().name("new-photo").data(payload));
+                emitter.send(SseEmitter.event().name(name).data(payload));
             } catch (IOException exception) {
                 emitter.complete();
                 removeEmitter(eventToken, emitter);

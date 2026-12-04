@@ -50,6 +50,11 @@ class PhotoServiceTest {
     @Mock
     private S3PhotoValidator s3PhotoValidator;
 
+    @Mock
+    private website.pelsmi11.bodasbackendcore.persistence.repository.EventDeviceBlockRepository eventDeviceBlockRepository;
+    @Mock
+    private website.pelsmi11.bodasbackendcore.persistence.repository.EventParticipantRepository eventParticipantRepository;
+
     @InjectMocks
     private PhotoService photoService;
 
@@ -115,6 +120,7 @@ class PhotoServiceTest {
         verify(photoRepository).insertPendingIfAbsent(
                 any(UUID.class), eq(event.getId()), eq(device.getUser().getId()), eq(guestUuid), eq(request.getS3Key())
         );
+        verify(eventParticipantRepository).upsertParticipant(event.getId(), device.getUser().getId());
         assertThat(response.photoId()).isEqualTo(stored.getId().toString());
         assertThat(response.status()).isEqualTo(ModerationStatus.PENDING);
     }
@@ -189,5 +195,22 @@ class PhotoServiceTest {
         request.setGuestId(guestUuid);
         request.setS3Key("uploads/ev123456/" + guestUuid + "/photo_abc.jpg");
         return request;
+    }
+
+    @Test
+    void blockedDevice_cannotRequestUrlNorConfirm() {
+        Event event = TestDataFactory.event();
+        UserDevice device = TestDataFactory.userDevice();
+        PhotoConfirmRequest request = requestFor(device.getGuestUuid());
+        when(eventResolver.findActiveEvent("ev123456")).thenReturn(event);
+        when(guestIdentityService.resolveUserDevice("guest-1", null)).thenReturn(device);
+        when(guestIdentityService.resolveUserDevice(device.getGuestUuid(), null)).thenReturn(device);
+        when(eventDeviceBlockRepository.existsByEventIdAndGuestUuid(event.getId(), device.getGuestUuid())).thenReturn(true);
+
+        assertThatThrownBy(() -> photoService.generateUploadUrl("ev123456", "guest-1", "p.jpg", "image/jpeg", null))
+                .isInstanceOf(CustomErrorException.class).hasMessage("Device blocked");
+        assertThatThrownBy(() -> photoService.registerPendingPhoto(request, null))
+                .isInstanceOf(CustomErrorException.class).hasMessage("Device blocked");
+        verify(photoRepository, never()).insertPendingIfAbsent(any(), any(), any(), any(), any());
     }
 }

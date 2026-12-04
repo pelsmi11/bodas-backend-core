@@ -34,12 +34,17 @@ public class ModerationService {
     }
 
     /**
-     * Updates photo moderation status from the webhook verdict.
+     * Applies the webhook verdict to a photo still pending; late or repeated verdicts are ignored.
      */
     @Transactional
     public void processModerationResult(ModerationWebhookRequest request) {
-        Photo photo = photoRepository.findFirstByS3Key(request.s3Key())
+        Photo photo = photoRepository.findByS3KeyForUpdate(request.s3Key())
                 .orElseThrow(() -> CustomErrorException.handlerCustomError("Photo not found", HttpStatus.NOT_FOUND));
+
+        boolean decided = photo.getStatus() != null && photo.getStatus() != ModerationStatus.PENDING;
+        if (decided || photo.getDeletedAt() != null) {
+            return;
+        }
 
         ModerationStatus status = request.isApproved() ? ModerationStatus.APPROVED : ModerationStatus.REJECTED;
         photo.setStatus(status);

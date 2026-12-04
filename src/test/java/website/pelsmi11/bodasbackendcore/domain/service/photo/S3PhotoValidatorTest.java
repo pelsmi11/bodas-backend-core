@@ -31,7 +31,7 @@ class S3PhotoValidatorTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(s3PhotoValidator, "bucketName", "test-bucket");
-        ReflectionTestUtils.setField(s3PhotoValidator, "maxUploadSizeBytes", 26214400L);
+        ReflectionTestUtils.setField(s3PhotoValidator, "maxUploadSizeBytes", 15000000L);
     }
 
     @Test
@@ -47,9 +47,10 @@ class S3PhotoValidatorTest {
     }
 
     @Test
-    void validateContentType_webp_doesNotThrow() {
-        assertThatCode(() -> s3PhotoValidator.validateContentType("image/webp"))
-                .doesNotThrowAnyException();
+    void validateContentType_webp_throws400() {
+        assertThatThrownBy(() -> s3PhotoValidator.validateContentType("image/webp"))
+                .isInstanceOf(CustomErrorException.class)
+                .hasMessage("Unsupported image format");
     }
 
     @Test

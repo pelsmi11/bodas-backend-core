@@ -170,7 +170,7 @@ website.pelsmi11.bodasbackendcore
 │   │   ├── Event.java              # + EventStatus enum, eventDate, description
 │   │   ├── Photo.java              # + moderatedAt, moderatedBy, deletedAt
 │   │   ├── User.java               # + role (UserRole), lastLoginAt
-│   │   ├── UserDevice.java         # + blocked, blockedAt
+│   │   ├── UserDevice.java         # one per guest browser
 │   │   ├── ModerationStatus.java   # enum: PENDING, APPROVED, REJECTED
 │   │   ├── EventStatus.java        # enum: DRAFT, ACTIVE, ENDED, ARCHIVED
 │   │   └── UserRole.java           # enum: GUEST, ADMIN
@@ -211,7 +211,7 @@ website.pelsmi11.bodasbackendcore
 | GET | `/api/v1/health/feed` | Redis + listener health check |
 | POST | `/api/v1/webhooks/moderation` | Lambda moderation callback (X-Webhook-Secret validated) |
 
-### Admin Endpoints (20) — `/api/v1/admin/**`, JWT + Cognito group `ADMIN` required
+### Admin Endpoints — `/api/v1/admin/**`, JWT + Cognito group `ADMIN` required
 
 **Events** (`AdminEventController` — `/api/v1/admin/events`):
 
@@ -226,6 +226,11 @@ website.pelsmi11.bodasbackendcore
 | POST | `/api/v1/admin/events/{id}/deactivate` | Deactivate event (soft-delete) |
 | GET | `/api/v1/admin/events/{id}/stats` | Photo counts by moderation status |
 | GET | `/api/v1/admin/events/{id}/photos` | Photos of event (paginated, filter: `status`, `includeDeleted`) |
+| GET | `/api/v1/admin/events/{id}/uploads-per-hour` | Upload counts by hour |
+| GET | `/api/v1/admin/events/{id}/devices` | Devices with photo count and block state (paginated) |
+| POST | `/api/v1/admin/events/{id}/devices/block` | Block devices in this event |
+| POST | `/api/v1/admin/events/{id}/devices/unblock` | Unblock devices in this event |
+| POST | `/api/v1/admin/events/{id}/export-ticket` | Ticket for the ZIP export |
 | DELETE | `/api/v1/admin/events/{id}` | Soft-delete event (isActive=false, status=ARCHIVED) |
 
 **Photos** (`AdminPhotoController` — `/api/v1/admin/photos`):
@@ -245,9 +250,17 @@ website.pelsmi11.bodasbackendcore
 | GET | `/api/v1/admin/users` | List users (paginated, filters: `search`, `role`) |
 | GET | `/api/v1/admin/users/{id}` | User detail |
 | GET | `/api/v1/admin/users/{id}/devices` | Devices of user (paginated) |
-| PATCH | `/api/v1/admin/users/{id}/role` | Set user role (GUEST/ADMIN; DB mirror — access is enforced from the `cognito:groups` claim) |
-| POST | `/api/v1/admin/devices/block` | Block devices (batch) |
-| POST | `/api/v1/admin/devices/unblock` | Unblock devices (batch) |
+
+**Team** (`AdminTeamController` — `/api/v1/admin`):
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/admin/members` | Members of the Cognito `ADMIN` group |
+| POST | `/api/v1/admin/members` | Grant admin to a confirmed, email-verified account |
+| DELETE | `/api/v1/admin/members/{sub}` | Revoke admin (not yourself; effective at token expiry) |
+| GET | `/api/v1/admin/audit` | Admin actions (paginated, filter: `eventId`) |
+
+**Export** (`PhotoExportController`): `GET /api/v1/exports/{ticket}` — public, single-use ticket valid 1 minute, streams a ZIP of approved originals.
 
 ## Architecture Notes
 
@@ -261,9 +274,9 @@ website.pelsmi11.bodasbackendcore
   - Admin endpoints: `hasRole("ADMIN")` — `CognitoJwtAuthenticationConverter` maps `cognito:groups` `ADMIN` → `ROLE_ADMIN`; other JWTs get `403`
   - `JwtSubjectExtractor` (`web/auth/`) centralizes JWT `sub` extraction with 401 fallback
 - **Real-time feed**: SSE via `EventFeedStreamService` (in-memory emitters) + Redis Pub/Sub (`event-feed:*` channel) for multi-node fan-out. `PhotoFeedPublisher` is the shared publish point used by both `ModerationService` (webhook) and `AdminPhotoService` (manual approval).
-- **Identity model**: Hybrid anonymous/authenticated. Guests identified by client-generated UUID (localStorage). If Cognito JWT present, `GuestIdentityService` merges guest device with Cognito user. Blocked devices get 403.
+- **Identity model**: Hybrid anonymous/authenticated. Guests identified by client-generated UUID (localStorage). If Cognito JWT present, `GuestIdentityService` merges guest device with Cognito user. Devices are blocked per event (`event_device_blocks`): they get 403 on upload. Confirming a photo registers the guest as a participant.
 - **Soft-delete**: Events use `isActive=false` + `status=ARCHIVED`. Photos use `deletedAt` timestamp.
-- **Moderation**: AI (Lambda/Rekognition) via webhook → `PENDING`/`APPROVED`/`REJECTED`. Manual admin moderation sets `moderatedBy` (JWT sub) and `moderationDetails.source = "admin-manual"`. Approved photos (auto or manual) publish to Redis feed channel.
+- **Moderation**: AI (Lambda/Rekognition) via webhook → `PENDING`/`APPROVED`/`REJECTED`. Manual admin moderation sets `moderatedBy` (JWT sub) and `moderationDetails.source = "admin-manual"`. Photos leaving `APPROVED` (rejected or deleted) publish to `event-removed:*` → SSE `photo-removed`. Approved photos (auto or manual) publish to Redis feed channel.
 - **Event tokens**: 8-char alphanumeric (`EventTokenGenerator`), unique with retry on collision. Used in QR codes for guest access.
 - **Response format**: All endpoints return `ApiResponse<T>` (`{success: true, data: T}`) on success. Errors return `ApiError` (`{success: false, message: "..."}`) via `GlobalExceptionHandler`.
 
@@ -355,10 +368,10 @@ SELECT * FROM flyway_schema_history ORDER BY installed_rank;
 
 ## Known Debt / Future Work
 
-- **Role enforcement**: done (Phase 4). `/api/v1/admin/**` → `hasRole("ADMIN")` via `web/auth/CognitoJwtAuthenticationConverter`. Ownership checks (admin only sees own events) are not implemented.
+- **Role enforcement**: `/api/v1/admin/**` → `hasRole("ADMIN")` via `web/auth/CognitoJwtAuthenticationConverter`.
 - **Health checks**: ALB target group + Dockerfile `HEALTHCHECK` use `/actuator/health/liveness` (public via `SecurityConfig`, probes enabled in `application.yml`). It does not include DB/Redis, so a dependency outage doesn't recycle tasks. Other actuator endpoints stay authenticated.
 - **Webhook secret**: `WebhookController.secureEquals` rejects when the expected secret is null/blank, so a missing SSM parameter can never accept an empty header.
-- **Event ownership**: `Event.adminId` stores Cognito `sub` but is not validated against caller JWT. Future: filter events by `adminId == jwt.sub` for organizer-scoped access.
+- **Event ownership**: none by design; admins are one team and every admin manages every event. `Event.adminId` records who created it, `admin_audit_log` who did what.
 - **Database migrations**: ✅ Resolved — Flyway manages schema evolution (`db/migration/`). `ddl-auto: validate` (Hibernate validates only).
 - **SSE distribution**: Emitters are in-memory per node. Redis pub/sub handles fan-out across nodes, but `dispatchNewPhoto` is only called from the node processing the webhook. Acceptable for current scale.
 

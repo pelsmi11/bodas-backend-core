@@ -81,7 +81,7 @@ class SessionBootstrapServiceTest {
     }
 
     private UserDevice deviceFor(User user) {
-        UserDevice device = TestDataFactory.userDevice(GUEST, user, false);
+        UserDevice device = TestDataFactory.userDevice(GUEST, user);
         device.setLastActive(OffsetDateTime.now());
         return device;
     }
@@ -266,7 +266,7 @@ class SessionBootstrapServiceTest {
         when(userRepository.findFirstByCognitoId(SUB)).thenReturn(Optional.empty());
         when(userRepository.save(anon)).thenReturn(anon);
         when(photoRepository.findDistinctEventIdsByDeviceUuid(GUEST)).thenReturn(List.of());
-        when(eventRepository.findByAdminIdOrderByCreatedAtDesc(any(), any()))
+        when(eventRepository.findAllByOrderByCreatedAtDesc(any()))
                 .thenReturn(org.springframework.data.domain.Page.empty());
 
         service.reconcile(SUB, true, null, GUEST, null);

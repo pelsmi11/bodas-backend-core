@@ -55,8 +55,7 @@ class AdminUserControllerTest {
 
     @Test
     void findAllUsers_admin_returns200Envelope() throws Exception {
-        org.mockito.Mockito.when(adminUserService.findAllUsers(
-                        eq(TestDataFactory.TEST_ADMIN_SUB), any(), any(), any()))
+        org.mockito.Mockito.when(adminUserService.findAllUsers(any(), any(), any()))
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(adminDto())));
 
         mockMvc.perform(get("/api/v1/admin/users").header(AUTH_HEADER, ADMIN))
@@ -88,22 +87,8 @@ class AdminUserControllerTest {
     }
 
     @Test
-    void blockDevices_admin_scopesToOwnedEvents() throws Exception {
-        org.mockito.Mockito.when(adminUserService.blockDevices(eq(TestDataFactory.TEST_ADMIN_SUB), any()))
-                .thenReturn(List.of(new AdminDeviceDto(TestDataFactory.TEST_GUEST_UUID, 10, "cognito-10",
-                        java.time.OffsetDateTime.now(), true, java.time.OffsetDateTime.now(), 0L)));
-
-        mockMvc.perform(post("/api/v1/admin/devices/block")
-                        .header(AUTH_HEADER, ADMIN)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"guestUuids\":[\"" + TestDataFactory.TEST_GUEST_UUID + "\"]}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
-    }
-
-    @Test
     void errorResponse_usesRealApiErrorShape() throws Exception {
-        org.mockito.Mockito.when(adminUserService.findUserById(eq(TestDataFactory.TEST_ADMIN_SUB), eq(404)))
+        org.mockito.Mockito.when(adminUserService.findUserById(eq(404)))
                 .thenThrow(CustomErrorException.handlerCustomError("User not found", org.springframework.http.HttpStatus.NOT_FOUND));
 
         mockMvc.perform(get("/api/v1/admin/users/{id}", 404).header(AUTH_HEADER, ADMIN))

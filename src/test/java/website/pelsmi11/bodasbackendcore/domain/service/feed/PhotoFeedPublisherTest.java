@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import website.pelsmi11.bodasbackendcore.TestDataFactory;
 import website.pelsmi11.bodasbackendcore.domain.dto.PhotoFeedEvent;
@@ -25,12 +26,14 @@ class PhotoFeedPublisherTest {
     private StringRedisTemplate redisTemplate;
     @Mock
     private ObjectMapper objectMapper;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private PhotoFeedPublisher photoFeedPublisher;
 
     @Test
-    void publishApprovedPhoto_happyPath_publishesToRedisChannel() throws Exception {
+    void publishApprovedPhoto_happyPath_queuesMessageForCommit() throws Exception {
         Photo photo = TestDataFactory.photo();
         PhotoFeedEvent dto = new PhotoFeedEvent("photo-id", "key", "2026-01-01T00:00:00Z");
         when(photoFeedMapper.toInternalEvent(photo)).thenReturn(dto);
@@ -38,7 +41,9 @@ class PhotoFeedPublisherTest {
 
         photoFeedPublisher.publishApprovedPhoto(photo);
 
-        verify(redisTemplate).convertAndSend("event-feed:" + photo.getEvent().getToken(), "{\"photoId\":\"photo-id\"}");
+        verify(eventPublisher).publishEvent(new PhotoFeedPublisher.FeedMessage(
+                "event-feed:" + photo.getEvent().getToken(), "{\"photoId\":\"photo-id\"}"));
+        verifyNoInteractions(redisTemplate);
     }
 
     @Test
@@ -53,6 +58,16 @@ class PhotoFeedPublisherTest {
                 .isInstanceOf(CustomErrorException.class)
                 .hasMessageContaining("serialize");
 
-        verify(redisTemplate, never()).convertAndSend(any(), any());
+        verifyNoInteractions(redisTemplate, eventPublisher);
+    }
+
+    @Test
+    void publishRemovedPhoto_queuesPhotoId() {
+        Photo photo = TestDataFactory.photo();
+
+        photoFeedPublisher.publishRemovedPhoto(photo);
+
+        verify(eventPublisher).publishEvent(new PhotoFeedPublisher.FeedMessage(
+                "event-removed:" + photo.getEvent().getToken(), photo.getId().toString()));
     }
 }

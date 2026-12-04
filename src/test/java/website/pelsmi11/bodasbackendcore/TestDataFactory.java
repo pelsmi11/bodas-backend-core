@@ -70,18 +70,14 @@ public final class TestDataFactory {
     }
 
     public static UserDevice userDevice() {
-        return userDevice(TEST_GUEST_UUID, user(), false);
+        return userDevice(TEST_GUEST_UUID, user());
     }
 
-    public static UserDevice userDevice(UUID guestUuid, User user, boolean blocked) {
+    public static UserDevice userDevice(UUID guestUuid, User user) {
         UserDevice device = new UserDevice();
         device.setGuestUuid(guestUuid);
         device.setUser(user);
-        device.setBlocked(blocked);
         device.setLastActive(OffsetDateTime.now());
-        if (blocked) {
-            device.setBlockedAt(OffsetDateTime.now());
-        }
         return device;
     }
 
@@ -91,7 +87,7 @@ public final class TestDataFactory {
 
     public static Photo photo(UUID id, Event event, ModerationStatus status) {
         User user = user();
-        UserDevice device = userDevice(TEST_GUEST_UUID, user, false);
+        UserDevice device = userDevice(TEST_GUEST_UUID, user);
         Photo photo = new Photo();
         photo.setId(id);
         photo.setEvent(event);

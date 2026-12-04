@@ -148,47 +148,14 @@ class EventParticipantRepositoryIntegrationTest {
     }
 
     @Test
-    void findAdminParticipants_returnsOnlyParticipantsOfAdminEvents() {
-        String caller = "admin-caller";
-        String other = "admin-other";
-        Event ownEvent = saveEvent(caller, "ev-own");
-        Event foreignEvent = saveEvent(other, "ev-foreign");
-        User participant = saveUser("participant-1");
-        participant.setName("Test Participant");
-        userRepository.save(participant);
-        User outsider = saveUser("outsider-1");
-        eventParticipantRepository.save(new EventParticipant(
-                ownEvent, participant, OffsetDateTime.now(), OffsetDateTime.now()));
-        eventParticipantRepository.save(new EventParticipant(
-                foreignEvent, outsider, OffsetDateTime.now(), OffsetDateTime.now()));
+    void findByS3KeyForUpdate_locksAgainstPostgres() {
+        Event event = saveEvent("admin-lock", "ev-lock");
+        User user = saveUser("lock-user");
+        Photo photo = savePhoto(event, user, saveDevice(DEVICE_A, user), "k/lock/1.jpg");
+        entityManager.flush();
+        entityManager.clear();
 
-        PageRequest page = PageRequest.of(0, 20);
-        List<Integer> ids = eventParticipantRepository.findParticipantUserIdsByAdminId(caller);
-        assertThat(ids).containsExactly(participant.getId());
-
-        var result = userRepository.findAdminParticipants(caller, null, page);
-        assertThat(result.getContent()).extracting(User::getId).containsExactly(participant.getId());
-
-        var searched = userRepository.searchAdminParticipants(caller, "Test", null, page);
-        assertThat(searched.getContent()).extracting(User::getId).containsExactly(participant.getId());
-    }
-
-    @Test
-    void ownershipQueries_matchAdminId() {
-        String caller = "admin-owner";
-        String other = "admin-foreign";
-        Event ownEvent = saveEvent(caller, "ev-owner");
-        User owner = saveUser("owner-user");
-        UserDevice device = saveDevice(DEVICE_B, owner);
-        Photo own = savePhoto(ownEvent, owner, device, "k/own/1.jpg");
-
-        Event foreignEvent = saveEvent(other, "ev-foreign");
-        Photo foreignPhoto = savePhoto(foreignEvent, owner, device, "k/foreign/1.jpg");
-        foreignPhoto.setEvent(foreignEvent);
-        photoRepository.save(foreignPhoto);
-
-        assertThat(photoRepository.existsByIdAndEvent_AdminId(own.getId(), caller)).isTrue();
-        assertThat(photoRepository.existsByIdAndEvent_AdminId(own.getId(), other)).isFalse();
-        assertThat(eventParticipantRepository.existsByEventIdAndUserId(ownEvent.getId(), owner.getId())).isFalse();
+        assertThat(photoRepository.findByS3KeyForUpdate("k/lock/1.jpg"))
+                .get().extracting(Photo::getId).isEqualTo(photo.getId());
     }
 }

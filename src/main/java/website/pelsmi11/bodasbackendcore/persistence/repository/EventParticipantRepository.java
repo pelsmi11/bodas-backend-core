@@ -35,8 +35,4 @@ public interface EventParticipantRepository extends JpaRepository<EventParticipa
             DO UPDATE SET last_accessed_at = CURRENT_TIMESTAMP
             """, nativeQuery = true)
     int upsertParticipant(@Param("eventId") Integer eventId, @Param("userId") Integer userId);
-
-    /** User IDs participating in events administered by the given admin (ownership scope). */
-    @Query("SELECT DISTINCT ep.user.id FROM EventParticipant ep WHERE ep.event.adminId = :adminId")
-    List<Integer> findParticipantUserIdsByAdminId(@Param("adminId") String adminId);
 }

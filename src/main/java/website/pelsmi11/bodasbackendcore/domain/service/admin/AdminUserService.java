@@ -1,5 +1,13 @@
 package website.pelsmi11.bodasbackendcore.domain.service.admin;
 
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventDeviceDto;
+import website.pelsmi11.bodasbackendcore.persistence.model.AdminAction;
+import website.pelsmi11.bodasbackendcore.persistence.repository.EventDeviceBlockRepository;
+import website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -16,9 +24,6 @@ import website.pelsmi11.bodasbackendcore.persistence.repository.PhotoRepository;
 import website.pelsmi11.bodasbackendcore.persistence.repository.UserDeviceRepository;
 import website.pelsmi11.bodasbackendcore.persistence.repository.UserRepository;
 
-import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.UUID;
 
 /**
  * Administrative operations for users and device management.
@@ -28,79 +33,82 @@ public class AdminUserService {
 
     private final UserRepository userRepository;
     private final UserDeviceRepository userDeviceRepository;
-    private final website.pelsmi11.bodasbackendcore.persistence.repository.EventParticipantRepository eventParticipantRepository;
+    private final EventRepository eventRepository;
+    private final EventDeviceBlockRepository eventDeviceBlockRepository;
+    private final AdminAuditService audit;
 
     public AdminUserService(
             UserRepository userRepository,
             UserDeviceRepository userDeviceRepository,
-            website.pelsmi11.bodasbackendcore.persistence.repository.EventParticipantRepository eventParticipantRepository
+            EventRepository eventRepository,
+            EventDeviceBlockRepository eventDeviceBlockRepository,
+            AdminAuditService audit
     ) {
         this.userRepository = userRepository;
         this.userDeviceRepository = userDeviceRepository;
-        this.eventParticipantRepository = eventParticipantRepository;
+        this.eventRepository = eventRepository;
+        this.eventDeviceBlockRepository = eventDeviceBlockRepository;
+        this.audit = audit;
     }
 
-    /**
-     * Ownership scope: only users participating in events administered by the
-     * caller (never global user listings — FR-015/FR-020).
-     */
     @Transactional(readOnly = true)
-    public Page<AdminUserDto> findAllUsers(String adminSub, String search, UserRole role, Pageable pageable) {
-        Page<User> page;
-        if (search != null && !search.isBlank()) {
-            page = userRepository.searchAdminParticipants(adminSub, search, role, pageable);
-        } else {
-            page = userRepository.findAdminParticipants(adminId(adminSub), role, pageable);
-        }
+    public Page<AdminUserDto> findAllUsers(String search, UserRole role, Pageable pageable) {
+        Page<User> page = search != null && !search.isBlank()
+                ? userRepository.searchParticipants(search, role, pageable)
+                : userRepository.findParticipants(role, pageable);
         return page.map(this::toUserDto);
     }
 
     @Transactional(readOnly = true)
-    public AdminUserDto findUserById(String adminSub, Integer id) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> CustomErrorException.handlerCustomError("User not found", HttpStatus.NOT_FOUND));
-        boolean participates = eventParticipantRepository.findByUserId(id).stream()
-                .anyMatch(participant -> adminSub.equals(participant.getEvent().getAdminId()));
-        if (!participates) {
-            throw CustomErrorException.handlerCustomError("User not found", HttpStatus.NOT_FOUND);
-        }
-        return toUserDto(user);
+    public AdminUserDto findUserById(Integer id) {
+        return toUserDto(userRepository.findById(id).orElseThrow(AdminUserService::userNotFound));
     }
 
     @Transactional(readOnly = true)
-    public Page<AdminDeviceDto> findDevicesByUser(String adminSub, Integer userId, Pageable pageable) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> CustomErrorException.handlerCustomError("User not found", HttpStatus.NOT_FOUND));
-        boolean participates = eventParticipantRepository.findByUserId(userId).stream()
-                .anyMatch(participant -> adminSub.equals(participant.getEvent().getAdminId()));
-        if (!participates) {
-            throw CustomErrorException.handlerCustomError("User not found", HttpStatus.NOT_FOUND);
+    public Page<AdminDeviceDto> findDevicesByUser(Integer userId, Pageable pageable) {
+        if (!userRepository.existsById(userId)) {
+            throw userNotFound();
         }
         return userDeviceRepository.findByUserIdOrderByLastActiveDesc(userId, pageable)
                 .map(this::toDeviceDto);
     }
 
-    /** Device block/unblock restricted to devices of participants of administered events. */
-    @Transactional
-    public List<AdminDeviceDto> blockDevices(String adminSub, DeviceBlockRequest request) {
-        boolean blocked = request.getBlocked() == null || request.getBlocked();
-        OffsetDateTime at = blocked ? OffsetDateTime.now() : null;
-        List<UUID> allowed = userDeviceRepository.findByGuestUuidIn(request.getGuestUuids()).stream()
-                .filter(device -> eventParticipantRepository.findByUserId(device.getUser().getId()).stream()
-                        .anyMatch(participant -> adminSub.equals(participant.getEvent().getAdminId())))
-                .map(website.pelsmi11.bodasbackendcore.persistence.model.UserDevice::getGuestUuid)
-                .toList();
-        if (allowed.isEmpty()) {
-            return List.of();
-        }
-        userDeviceRepository.updateBlocked(allowed, blocked, at);
-        return userDeviceRepository.findByGuestUuidIn(allowed).stream()
-                .map(this::toDeviceDto)
-                .toList();
+    @Transactional(readOnly = true)
+    public Page<EventDeviceDto> findEventDevices(Integer eventId, Pageable pageable) {
+        requireEvent(eventId);
+        return userDeviceRepository.findEventDevices(eventId, pageable);
     }
 
-    private static String adminId(String adminSub) {
-        return adminSub;
+    /** Blocks or unblocks devices in one event only; returns how many actually changed. */
+    @Transactional
+    public int setBlocked(String adminSub, Integer eventId, DeviceBlockRequest request, boolean blocked) {
+        requireEvent(eventId);
+        Set<UUID> guestUuids = new HashSet<>(request.getGuestUuids());
+        if (userDeviceRepository.countEventDevices(eventId, guestUuids) != guestUuids.size()) {
+            throw CustomErrorException.handlerCustomError("Device not found in this event", HttpStatus.NOT_FOUND);
+        }
+        int changed = 0;
+        for (UUID guestUuid : guestUuids) {
+            int rows = blocked
+                    ? eventDeviceBlockRepository.block(eventId, guestUuid, adminSub)
+                    : eventDeviceBlockRepository.unblock(eventId, guestUuid);
+            if (rows > 0) {
+                audit.record(adminSub, blocked ? AdminAction.DEVICE_BLOCKED : AdminAction.DEVICE_UNBLOCKED,
+                        eventId, guestUuid.toString());
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private void requireEvent(Integer eventId) {
+        if (!eventRepository.existsById(eventId)) {
+            throw CustomErrorException.handlerCustomError("Event not found", HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private static CustomErrorException userNotFound() {
+        return CustomErrorException.handlerCustomError("User not found", HttpStatus.NOT_FOUND);
     }
 
     private AdminUserDto toUserDto(User user) {
@@ -126,8 +134,6 @@ public class AdminUserService {
                 device.getUser() != null ? device.getUser().getId() : null,
                 device.getUser() != null ? device.getUser().getCognitoId() : null,
                 device.getLastActive(),
-                device.getBlocked(),
-                device.getBlockedAt(),
                 photoCount
         );
     }

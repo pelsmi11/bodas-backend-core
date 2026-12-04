@@ -61,7 +61,6 @@ public class GuestIdentityService {
     private UserDevice resolveAnonymousDevice(UUID guestUuid) {
         UserDevice existing = userDeviceRepository.findById(guestUuid).orElse(null);
         if (existing != null) {
-            ensureNotBlocked(existing);
             touchDevice(existing);
             return userDeviceRepository.save(existing);
         }
@@ -74,9 +73,6 @@ public class GuestIdentityService {
     private UserDevice resolveAuthenticatedDevice(UUID guestUuid, String cognitoId) {
         User userByCognito = userRepository.findFirstByCognitoId(cognitoId).orElse(null);
         UserDevice device = userDeviceRepository.findById(guestUuid).orElse(null);
-        if (device != null) {
-            ensureNotBlocked(device);
-        }
 
         if (userByCognito != null) {
             if (device == null) {
@@ -116,11 +112,5 @@ public class GuestIdentityService {
 
     private void touchDevice(UserDevice userDevice) {
         userDevice.setLastActive(OffsetDateTime.now());
-    }
-
-    private void ensureNotBlocked(UserDevice userDevice) {
-        if (Boolean.TRUE.equals(userDevice.getBlocked())) {
-            throw CustomErrorException.handlerCustomError("Device blocked", HttpStatus.FORBIDDEN);
-        }
     }
 }

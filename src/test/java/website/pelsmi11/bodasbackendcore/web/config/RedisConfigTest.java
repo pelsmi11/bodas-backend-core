@@ -111,4 +111,16 @@ class RedisConfigTest {
     void extractEventToken_channelWithMultipleColons_returnsEverythingAfterFirst() {
         assertThat(redisConfig.extractEventToken("event-feed:ev:123:456")).isEqualTo("ev:123:456");
     }
+
+    @Test
+    void onMessage_removedChannel_dispatchesRemoval() {
+        Message message = mock(Message.class);
+        when(message.getChannel()).thenReturn("event-removed:ev123456".getBytes(StandardCharsets.UTF_8));
+        when(message.getBody()).thenReturn("photo-id".getBytes(StandardCharsets.UTF_8));
+
+        feedMessageListener.onMessage(message, null);
+
+        verify(eventFeedStreamService).dispatchRemovedPhoto("ev123456", "photo-id");
+        verify(eventFeedStreamService, never()).dispatchNewPhoto(any(), any());
+    }
 }

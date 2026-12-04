@@ -30,10 +30,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/**
- * Ownership + security matrix for admin photos (spec 001 T026):
- * guest → 403; admin → 200; foreign/missing photo → 404; envelope is real.
- */
+/** Any ADMIN manages every event (spec 001, amended 2026-12). */
 @WebMvcTest(controllers = AdminPhotoController.class)
 @Import({GlobalExceptionHandler.class, SecurityConfig.class, TestSecurityConfig.class, JwtSubjectExtractor.class})
 class AdminPhotoControllerTest {
@@ -70,7 +67,7 @@ class AdminPhotoControllerTest {
 
     @Test
     void findPending_admin_scopedBySub() throws Exception {
-        when(adminPhotoService.findPending(eq(TestDataFactory.TEST_ADMIN_SUB), any()))
+        when(adminPhotoService.findPending(any()))
                 .thenReturn(new PageImpl<>(List.of(sampleDto()), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/v1/admin/photos/pending").header(AUTH_HEADER, ADMIN))
@@ -81,7 +78,7 @@ class AdminPhotoControllerTest {
 
     @Test
     void findById_owned_returns200() throws Exception {
-        when(adminPhotoService.findById(TestDataFactory.TEST_ADMIN_SUB, TestDataFactory.TEST_PHOTO_ID))
+        when(adminPhotoService.findById(TestDataFactory.TEST_PHOTO_ID))
                 .thenReturn(sampleDto());
 
         mockMvc.perform(get("/api/v1/admin/photos/{id}", TestDataFactory.TEST_PHOTO_ID).header(AUTH_HEADER, ADMIN))
@@ -90,7 +87,7 @@ class AdminPhotoControllerTest {
 
     @Test
     void findById_foreignOrMissing_returns404() throws Exception {
-        when(adminPhotoService.findById(eq(TestDataFactory.TEST_ADMIN_SUB), any()))
+        when(adminPhotoService.findById(any()))
                 .thenThrow(CustomErrorException.handlerCustomError("Photo not found", org.springframework.http.HttpStatus.NOT_FOUND));
 
         mockMvc.perform(get("/api/v1/admin/photos/{id}", TestDataFactory.TEST_PHOTO_ID).header(AUTH_HEADER, ADMIN))
@@ -145,6 +142,15 @@ class AdminPhotoControllerTest {
         mockMvc.perform(delete("/api/v1/admin/photos")
                         .header(AUTH_HEADER, ADMIN)
                         .param("ids", "not-a-uuid"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void moderate_withoutAction_returns400InsteadOfRejecting() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/photos/moderate")
+                        .header(AUTH_HEADER, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"photoIds\":[\"" + TestDataFactory.TEST_PHOTO_ID + "\"]}"))
                 .andExpect(status().isBadRequest());
     }
 }

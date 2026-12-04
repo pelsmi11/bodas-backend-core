@@ -10,12 +10,16 @@ import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventPhotoStatsDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventResponse;
 import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventTokenRegenerateResponse;
 import website.pelsmi11.bodasbackendcore.domain.dto.admin.EventUpdateRequest;
+import website.pelsmi11.bodasbackendcore.domain.dto.admin.UploadsPerHourDto;
 import website.pelsmi11.bodasbackendcore.domain.exception.CustomErrorException;
+import website.pelsmi11.bodasbackendcore.persistence.model.AdminAction;
 import website.pelsmi11.bodasbackendcore.persistence.model.Event;
 import website.pelsmi11.bodasbackendcore.persistence.model.EventStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository;
 import website.pelsmi11.bodasbackendcore.persistence.repository.PhotoRepository;
+
+import java.util.List;
 
 /**
  * Administrative operations for event lifecycle management.
@@ -26,15 +30,18 @@ public class AdminEventService {
     private final EventRepository eventRepository;
     private final PhotoRepository photoRepository;
     private final EventTokenGenerator tokenGenerator;
+    private final AdminAuditService audit;
 
     public AdminEventService(
             EventRepository eventRepository,
             PhotoRepository photoRepository,
-            EventTokenGenerator tokenGenerator
+            EventTokenGenerator tokenGenerator,
+            AdminAuditService audit
     ) {
         this.eventRepository = eventRepository;
         this.photoRepository = photoRepository;
         this.tokenGenerator = tokenGenerator;
+        this.audit = audit;
     }
 
     @Transactional
@@ -42,7 +49,7 @@ public class AdminEventService {
         Event event = new Event();
         event.setName(request.getName());
         event.setToken(tokenGenerator.generateUniqueToken());
-        // events.admin_id ALWAYS derives from the authenticated JWT sub; any
+        // Created-by only: every admin manages every event. Always derives from the authenticated JWT sub; any
         // browser-supplied adminId is ignored (FR-013).
         event.setAdminId(adminSub);
         event.setEventDate(request.getEventDate());
@@ -51,52 +58,54 @@ public class AdminEventService {
         event.setIsActive(true);
 
         Event saved = eventRepository.save(event);
+        audit.record(adminSub, AdminAction.EVENT_CREATED, saved.getId(), saved.getName());
         return toResponse(saved);
     }
 
-    /** Ownership scope: every list/detail/mutation filters by events.admin_id == caller (FR-015). */
     @Transactional(readOnly = true)
-    public Page<EventResponse> findAll(String adminSub, String search, EventStatus status, Pageable pageable) {
+    public Page<EventResponse> findAll(String search, EventStatus status, Pageable pageable) {
         Page<Event> page;
         if (status != null && search != null && !search.isBlank()) {
-            page = eventRepository.findByAdminIdAndNameContainingIgnoreCaseAndStatusOrderByCreatedAtDesc(adminSub, search, status, pageable);
+            page = eventRepository.findByNameContainingIgnoreCaseAndStatusOrderByCreatedAtDesc(search, status, pageable);
         } else if (status != null) {
-            page = eventRepository.findByAdminIdAndStatusOrderByCreatedAtDesc(adminSub, status, pageable);
+            page = eventRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
         } else if (search != null && !search.isBlank()) {
-            page = eventRepository.findByAdminIdAndNameContainingIgnoreCaseOrderByCreatedAtDesc(adminSub, search, pageable);
+            page = eventRepository.findByNameContainingIgnoreCaseOrderByCreatedAtDesc(search, pageable);
         } else {
-            page = eventRepository.findByAdminIdOrderByCreatedAtDesc(adminSub, pageable);
+            page = eventRepository.findAllByOrderByCreatedAtDesc(pageable);
         }
         return page.map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public EventResponse findById(String adminSub, Integer id) {
-        return toResponse(requireOwnedEvent(adminSub, id));
+    public EventResponse findById(Integer id) {
+        return toResponse(requireEvent(id));
     }
 
     @Transactional
     public EventResponse update(String adminSub, Integer id, EventUpdateRequest request) {
-        Event event = requireOwnedEvent(adminSub, id);
+        Event event = requireEvent(id);
         if (request.getName() != null) event.setName(request.getName());
         if (request.getEventDate() != null) event.setEventDate(request.getEventDate());
         if (request.getDescription() != null) event.setDescription(request.getDescription());
         if (request.getStatus() != null) event.setStatus(parseStatus(request.getStatus()));
         Event saved = eventRepository.save(event);
+        audit.record(adminSub, AdminAction.EVENT_UPDATED, id, saved.getName());
         return toResponse(saved);
     }
 
     @Transactional
     public EventTokenRegenerateResponse regenerateToken(String adminSub, Integer id) {
-        Event event = requireOwnedEvent(adminSub, id);
+        Event event = requireEvent(id);
         event.setToken(tokenGenerator.generateUniqueToken());
         eventRepository.save(event);
+        audit.record(adminSub, AdminAction.EVENT_TOKEN_REGENERATED, id, event.getName());
         return new EventTokenRegenerateResponse(event.getToken());
     }
 
     @Transactional
     public EventResponse setActive(String adminSub, Integer id, boolean active) {
-        Event event = requireOwnedEvent(adminSub, id);
+        Event event = requireEvent(id);
         event.setIsActive(active);
         if (!active) {
             event.setStatus(EventStatus.ARCHIVED);
@@ -104,36 +113,37 @@ public class AdminEventService {
             event.setStatus(EventStatus.ACTIVE);
         }
         Event saved = eventRepository.save(event);
+        audit.record(adminSub, active ? AdminAction.EVENT_ACTIVATED : AdminAction.EVENT_DEACTIVATED, id, saved.getName());
         return toResponse(saved);
     }
 
     @Transactional
     public void delete(String adminSub, Integer id) {
-        Event event = requireOwnedEvent(adminSub, id);
+        Event event = requireEvent(id);
         event.setIsActive(false);
         event.setStatus(EventStatus.ARCHIVED);
         eventRepository.save(event);
+        audit.record(adminSub, AdminAction.EVENT_ARCHIVED, id, event.getName());
     }
 
     @Transactional(readOnly = true)
-    public EventPhotoStatsDto getStats(String adminSub, Integer eventId) {
-        Event event = requireOwnedEvent(adminSub, eventId);
+    public EventPhotoStatsDto getStats(Integer eventId) {
+        Event event = requireEvent(eventId);
         return new EventPhotoStatsDto(
-                photoRepository.countByEventId(event.getId()),
-                photoRepository.countByEventIdAndStatus(event.getId(), ModerationStatus.PENDING),
-                photoRepository.countByEventIdAndStatus(event.getId(), ModerationStatus.APPROVED),
-                photoRepository.countByEventIdAndStatus(event.getId(), ModerationStatus.REJECTED),
+                photoRepository.countByEventIdAndDeletedAtIsNull(event.getId()),
+                photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.PENDING),
+                photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.APPROVED),
+                photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.REJECTED),
                 photoRepository.countByEventIdAndDeletedAtIsNotNull(event.getId()));
     }
 
-    /** Foreign event access must be indistinguishable from a missing event (404). */
-    private Event requireOwnedEvent(String adminSub, Integer id) {
-        Event event = eventRepository.findById(id)
-                .orElseThrow(() -> CustomErrorException.handlerCustomError("Event not found", HttpStatus.NOT_FOUND));
-        if (adminSub == null || !adminSub.equals(event.getAdminId())) {
-            throw CustomErrorException.handlerCustomError("Event not found", HttpStatus.NOT_FOUND);
-        }
-        return event;
+    /** Hours (UTC) that had uploads, oldest first. */
+    @Transactional(readOnly = true)
+    public List<UploadsPerHourDto> getUploadsPerHour(Integer eventId) {
+        requireEvent(eventId);
+        return photoRepository.countUploadsPerHour(eventId).stream()
+                .map(row -> new UploadsPerHourDto(row.getHour(), row.getUploads()))
+                .toList();
     }
 
     private Event requireEvent(Integer id) {
@@ -142,7 +152,7 @@ public class AdminEventService {
     }
 
     private EventResponse toResponse(Event event) {
-        long photoCount = photoRepository.countByEventId(event.getId());
+        long photoCount = photoRepository.countByEventIdAndDeletedAtIsNull(event.getId());
         return new EventResponse(
                 event.getId(),
                 event.getName(),

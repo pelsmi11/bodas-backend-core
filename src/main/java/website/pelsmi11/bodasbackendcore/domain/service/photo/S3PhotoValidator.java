@@ -16,10 +16,10 @@ import java.util.Set;
 @Component
 public class S3PhotoValidator {
 
+    // Only what Rekognition can moderate: JPEG/PNG, up to 15 MB in S3.
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "image/jpeg",
-            "image/png",
-            "image/webp"
+            "image/png"
     );
 
     private final S3Client s3Client;
@@ -27,7 +27,7 @@ public class S3PhotoValidator {
     @Value("${app.s3.bucket-name}")
     private String bucketName;
 
-    @Value("${app.photos.max-upload-size-bytes:26214400}")
+    @Value("${app.photos.max-upload-size-bytes:15000000}")
     private long maxUploadSizeBytes;
 
     public S3PhotoValidator(S3Client s3Client) {

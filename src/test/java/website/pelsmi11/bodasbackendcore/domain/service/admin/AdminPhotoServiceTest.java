@@ -16,6 +16,7 @@ import website.pelsmi11.bodasbackendcore.domain.dto.admin.PhotoStatusUpdateReque
 import website.pelsmi11.bodasbackendcore.domain.exception.CustomErrorException;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoFeedPublisher;
 import website.pelsmi11.bodasbackendcore.persistence.model.Event;
+import website.pelsmi11.bodasbackendcore.persistence.model.AdminAction;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.model.Photo;
 import website.pelsmi11.bodasbackendcore.persistence.repository.EventRepository;
@@ -25,14 +26,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
-/**
- * Ownership semantics (spec 001 T025): every photo operation validates that the
- * photo belongs to an event administered by the caller; foreign access is 404.
- */
+/** Any ADMIN manages every event (spec 001, amended 2026-12). */
 @ExtendWith(MockitoExtension.class)
 class AdminPhotoServiceTest {
 
@@ -51,41 +50,38 @@ class AdminPhotoServiceTest {
     @Mock
     private website.pelsmi11.bodasbackendcore.domain.service.feed.PhotoReadUrlService photoReadUrlService;
 
+    @Mock
+    private AdminAuditService audit;
+
     @InjectMocks
     private AdminPhotoService adminPhotoService;
 
-    private Photo ownedPhoto(ModerationStatus status) {
+    private Photo otherAdminsPhoto(ModerationStatus status) {
         Event event = TestDataFactory.event(1, TestDataFactory.TEST_EVENT_TOKEN, true);
-        event.setAdminId(SUB);
+        event.setAdminId("other-admin");
         return TestDataFactory.photo(PHOTO_ID, event, status);
     }
 
-    private Photo foreignPhoto(ModerationStatus status) {
-        Event foreign = TestDataFactory.event(2, "tok-foreign", true);
-        foreign.setAdminId("other-admin");
-        return TestDataFactory.photo(PHOTO_ID, foreign, status);
-    }
-
     @Test
-    void findPending_scopesToAdminEvents() {
-        when(photoRepository.findByEvent_AdminIdAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
-                SUB, ModerationStatus.PENDING, PAGEABLE))
-                .thenReturn(new PageImpl<>(List.of(ownedPhoto(ModerationStatus.PENDING))));
+    void findPending_coversEveryEvent() {
+        when(photoRepository.findByStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
+                ModerationStatus.PENDING, PAGEABLE))
+                .thenReturn(new PageImpl<>(List.of(otherAdminsPhoto(ModerationStatus.PENDING))));
 
-        Page<AdminPhotoDto> result = adminPhotoService.findPending(SUB, PAGEABLE);
+        Page<AdminPhotoDto> result = adminPhotoService.findPending(PAGEABLE);
         assertThat(result.getContent()).hasSize(1);
     }
 
     @Test
     void findById_owned_returns() {
-        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(ownedPhoto(ModerationStatus.PENDING)));
-        AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
+        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(otherAdminsPhoto(ModerationStatus.PENDING)));
+        AdminPhotoDto dto = adminPhotoService.findById(PHOTO_ID);
         assertThat(dto.id()).isEqualTo(PHOTO_ID);
     }
 
     @Test
     void findById_withThumbnail_listsThumbnailAndKeepsOriginalForDetail() {
-        Photo photo = ownedPhoto(ModerationStatus.APPROVED);
+        Photo photo = otherAdminsPhoto(ModerationStatus.APPROVED);
         photo.setThumbnailS3Key("thumbnails/k.jpg");
         photo.setThumbnailWidth(1080);
         photo.setThumbnailHeight(720);
@@ -93,7 +89,7 @@ class AdminPhotoServiceTest {
         when(photoReadUrlService.createReadUrl(photo.getS3Key())).thenReturn("https://s3/original");
         when(photoReadUrlService.createReadUrl("thumbnails/k.jpg")).thenReturn("https://s3/thumb");
 
-        AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
+        AdminPhotoDto dto = adminPhotoService.findById(PHOTO_ID);
 
         assertThat(dto.imageUrl()).isEqualTo("https://s3/original");
         assertThat(dto.thumbnailUrl()).isEqualTo("https://s3/thumb");
@@ -103,11 +99,11 @@ class AdminPhotoServiceTest {
 
     @Test
     void findById_withoutThumbnail_fallsBackToOriginal() {
-        Photo photo = ownedPhoto(ModerationStatus.PENDING);
+        Photo photo = otherAdminsPhoto(ModerationStatus.PENDING);
         when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(photo));
         when(photoReadUrlService.createReadUrl(photo.getS3Key())).thenReturn("https://s3/original");
 
-        AdminPhotoDto dto = adminPhotoService.findById(SUB, PHOTO_ID);
+        AdminPhotoDto dto = adminPhotoService.findById(PHOTO_ID);
 
         assertThat(dto.imageUrl()).isEqualTo("https://s3/original");
         assertThat(dto.thumbnailUrl()).isEqualTo("https://s3/original");
@@ -115,60 +111,76 @@ class AdminPhotoServiceTest {
         assertThat(dto.thumbnailHeight()).isNull();
     }
 
-    @Test
-    void findById_foreign_returns404() {
-        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(foreignPhoto(ModerationStatus.PENDING)));
-        assertThatThrownBy(() -> adminPhotoService.findById(SUB, PHOTO_ID))
-                .isInstanceOf(CustomErrorException.class)
-                .hasMessageContaining("Photo not found");
+
+    private void lock(Photo... photos) {
+        when(photoRepository.findByIdInForUpdate(any())).thenReturn(List.of(photos));
+    }
+
+    private AdminPhotoDto update(ModerationStatus status) {
+        PhotoStatusUpdateRequest request = new PhotoStatusUpdateRequest();
+        request.setStatus(status);
+        return adminPhotoService.updateStatus(SUB, PHOTO_ID, request);
     }
 
     @Test
-    void updateStatus_owned_approvesAndPublishes() {
-        Photo photo = ownedPhoto(ModerationStatus.PENDING);
-        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(photo));
-        when(photoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    void updateStatus_approve_publishesAndAudits() {
+        Photo photo = otherAdminsPhoto(ModerationStatus.PENDING);
+        lock(photo);
 
-        PhotoStatusUpdateRequest request = new PhotoStatusUpdateRequest();
-        request.setStatus(ModerationStatus.APPROVED);
-        AdminPhotoDto dto = adminPhotoService.updateStatus(SUB, PHOTO_ID, request);
+        assertThat(update(ModerationStatus.APPROVED).status()).isEqualTo(ModerationStatus.APPROVED);
 
-        assertThat(dto.status()).isEqualTo(ModerationStatus.APPROVED);
+        verify(photoThumbnailService).ensureThumbnail(photo);
         verify(photoFeedPublisher).publishApprovedPhoto(photo);
+        verify(audit).record(SUB, AdminAction.PHOTO_APPROVED, 1, PHOTO_ID.toString());
     }
 
     @Test
-    void updateStatus_foreign_returns404() {
-        when(photoRepository.findById(PHOTO_ID)).thenReturn(Optional.of(foreignPhoto(ModerationStatus.PENDING)));
-        PhotoStatusUpdateRequest request = new PhotoStatusUpdateRequest();
-        request.setStatus(ModerationStatus.APPROVED);
+    void updateStatus_sameStatus_publishesNothing() {
+        lock(otherAdminsPhoto(ModerationStatus.APPROVED));
 
-        assertThatThrownBy(() -> adminPhotoService.updateStatus(SUB, PHOTO_ID, request))
+        update(ModerationStatus.APPROVED);
+
+        verifyNoInteractions(photoFeedPublisher, audit);
+    }
+
+    @Test
+    void updateStatus_rejectApproved_removesFromWalls() {
+        Photo photo = otherAdminsPhoto(ModerationStatus.APPROVED);
+        lock(photo);
+
+        update(ModerationStatus.REJECTED);
+
+        verify(photoFeedPublisher).publishRemovedPhoto(photo);
+        verify(photoFeedPublisher, never()).publishApprovedPhoto(any());
+    }
+
+    @Test
+    void updateStatus_rejectPending_publishesNothing() {
+        lock(otherAdminsPhoto(ModerationStatus.PENDING));
+
+        update(ModerationStatus.REJECTED);
+
+        verifyNoInteractions(photoFeedPublisher);
+    }
+
+    @Test
+    void updateStatus_deletedPhoto_returns409() {
+        Photo photo = otherAdminsPhoto(ModerationStatus.PENDING);
+        photo.setDeletedAt(java.time.OffsetDateTime.now());
+        lock(photo);
+
+        assertThatThrownBy(() -> update(ModerationStatus.APPROVED))
                 .isInstanceOf(CustomErrorException.class)
-                .hasMessageContaining("Photo not found");
+                .hasMessageContaining("deleted");
+        verifyNoInteractions(photoFeedPublisher);
     }
 
     @Test
-    void moderate_ownedPhotos_updatesAll() {
-        Photo owned = ownedPhoto(ModerationStatus.PENDING);
-        when(photoRepository.findByIdIn(any())).thenReturn(List.of(owned));
-        when(photoRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
-
+    void moderate_missingPhoto_returns404() {
+        lock();
         PhotoModerationRequest request = new PhotoModerationRequest();
         request.setPhotoIds(List.of(PHOTO_ID));
         request.setAction(PhotoModerationRequest.ModerationAction.APPROVE);
-        List<AdminPhotoDto> result = adminPhotoService.moderate(SUB, request);
-
-        assertThat(result).hasSize(1);
-        assertThat(result.get(0).status()).isEqualTo(ModerationStatus.APPROVED);
-        verify(photoFeedPublisher).publishApprovedPhoto(owned);
-    }
-
-    @Test
-    void moderate_foreignPhoto_returns404() {
-        when(photoRepository.findByIdIn(any())).thenReturn(List.of(foreignPhoto(ModerationStatus.PENDING)));
-        PhotoModerationRequest request = new PhotoModerationRequest();
-        request.setPhotoIds(List.of(PHOTO_ID));
 
         assertThatThrownBy(() -> adminPhotoService.moderate(SUB, request))
                 .isInstanceOf(CustomErrorException.class)
@@ -176,18 +188,26 @@ class AdminPhotoServiceTest {
     }
 
     @Test
-    void softDelete_owned_deletes() {
-        when(photoRepository.findByIdIn(any())).thenReturn(List.of(ownedPhoto(ModerationStatus.PENDING)));
-        when(photoRepository.softDeleteByIds(any(), any(java.time.OffsetDateTime.class))).thenReturn(1);
+    void moderate_repeatedIds_decidesOnce() {
+        Photo photo = otherAdminsPhoto(ModerationStatus.PENDING);
+        lock(photo);
+        PhotoModerationRequest request = new PhotoModerationRequest();
+        request.setPhotoIds(List.of(PHOTO_ID, PHOTO_ID));
+        request.setAction(PhotoModerationRequest.ModerationAction.APPROVE);
 
-        int count = adminPhotoService.softDelete(SUB, PHOTO_ID.toString());
-        assertThat(count).isEqualTo(1);
+        assertThat(adminPhotoService.moderate(SUB, request)).hasSize(1);
+        verify(photoFeedPublisher, times(1)).publishApprovedPhoto(photo);
     }
 
     @Test
-    void softDelete_foreign_returns404() {
-        when(photoRepository.findByIdIn(any())).thenReturn(List.of(foreignPhoto(ModerationStatus.PENDING)));
-        assertThatThrownBy(() -> adminPhotoService.softDelete(SUB, PHOTO_ID.toString()))
-                .isInstanceOf(CustomErrorException.class);
+    void softDelete_approved_removesFromWalls_onlyOnce() {
+        Photo photo = otherAdminsPhoto(ModerationStatus.APPROVED);
+        lock(photo);
+
+        assertThat(adminPhotoService.softDelete(SUB, PHOTO_ID.toString())).isEqualTo(1);
+        assertThat(adminPhotoService.softDelete(SUB, PHOTO_ID.toString())).isZero();
+
+        verify(photoFeedPublisher, times(1)).publishRemovedPhoto(photo);
+        verify(audit, times(1)).record(SUB, AdminAction.PHOTO_DELETED, 1, PHOTO_ID.toString());
     }
 }

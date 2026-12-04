@@ -8,8 +8,6 @@ public record AdminDeviceDto(
         Integer userId,
         String userCognitoId,
         OffsetDateTime lastActive,
-        Boolean blocked,
-        OffsetDateTime blockedAt,
         long photoCount
 ) {
 }
