@@ -93,13 +93,25 @@ class AdminEventServiceTest {
     void findAll_listsEventsOfEveryAdmin() {
         Pageable pageable = PageRequest.of(0, 20);
         Page<Event> page = new PageImpl<>(List.of(otherAdminsEvent()));
-        when(eventRepository.findAllByOrderByCreatedAtDesc(pageable)).thenReturn(page);
-        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(2L);
+        when(eventRepository.findForAdmin("", "", null, ModerationStatus.PENDING, pageable)).thenReturn(page);
+        when(photoRepository.countByEventIdAndDeletedAtIsNull(1)).thenReturn(5L);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(1, ModerationStatus.PENDING)).thenReturn(2L);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(1, ModerationStatus.REJECTED)).thenReturn(1L);
 
         Page<EventResponse> result = adminEventService.findAll(null, null, pageable);
 
-        assertThat(result.getContent()).hasSize(1);
-        verify(eventRepository).findAllByOrderByCreatedAtDesc(pageable);
+        assertThat(result.getContent()).singleElement()
+                .satisfies(event -> assertThat(List.of(event.photoCount(), event.pendingCount(), event.rejectedCount()))
+                        .containsExactly(5L, 2L, 1L));
+    }
+
+    @Test
+    void findAll_codeTypedAnyWay_searchesTheStoredForm() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(eventRepository.findForAdmin("ABCDEFGHIJ", "abc-defg-hij", null, ModerationStatus.PENDING, pageable))
+                .thenReturn(Page.empty());
+
+        assertThat(adminEventService.findAll(" ABCDEFGHIJ ", null, pageable)).isEmpty();
     }
 
     @Test

@@ -58,9 +58,10 @@ public class AdminTeamController {
     @GetMapping("/audit")
     public ApiResponse<Page<AuditEntryDto>> findAudit(
             @RequestParam(required = false) Integer eventId,
+            @RequestParam(required = false) String adminSub,
             @PageableDefault(size = 30) Pageable pageable
     ) {
         return ApiResponse.ok(adminAuditService.search(
-                eventId, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())));
+                eventId, adminSub, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())));
     }
 }

@@ -9,6 +9,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import website.pelsmi11.bodasbackendcore.domain.service.admin.EventTokenGenerator;
 import website.pelsmi11.bodasbackendcore.domain.dto.session.SessionEventDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.session.SessionParticipationDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.session.SessionReconciliationDto;
@@ -217,12 +218,12 @@ public class SessionBootstrapService {
 
     /** T7: idempotent participation registration for a valid event token. */
     private SessionParticipationDto registerParticipation(String eventToken, User user) {
-        Event event = eventRepository.findFirstByToken(eventToken)
+        Event event = eventRepository.findFirstByToken(EventTokenGenerator.normalize(eventToken))
                 .filter(e -> Boolean.TRUE.equals(e.getIsActive()))
                 .orElseThrow(() -> CustomErrorException.handlerCustomError("Event not found", org.springframework.http.HttpStatus.NOT_FOUND));
         boolean alreadyMember = eventParticipantRepository.existsByEventIdAndUserId(event.getId(), user.getId());
         eventParticipantRepository.upsertParticipant(event.getId(), user.getId());
-        return new SessionParticipationDto(eventToken, true, alreadyMember);
+        return new SessionParticipationDto(event.getToken(), true, alreadyMember);
     }
 
     private SessionResponse buildResponse(

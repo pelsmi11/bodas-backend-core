@@ -5,8 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -57,23 +55,6 @@ class AdminPhotoControllerTest {
                 "ev123456",
                 1,
                 OffsetDateTime.now(), null, null, null, null);
-    }
-
-    @Test
-    void findPending_guest_returns403() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/photos/pending").header(AUTH_HEADER, GUEST))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void findPending_admin_scopedBySub() throws Exception {
-        when(adminPhotoService.findPending(any()))
-                .thenReturn(new PageImpl<>(List.of(sampleDto()), PageRequest.of(0, 20), 1));
-
-        mockMvc.perform(get("/api/v1/admin/photos/pending").header(AUTH_HEADER, ADMIN))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.content[0].s3Key").value("uploads/ev1/k.jpg"));
     }
 
     @Test

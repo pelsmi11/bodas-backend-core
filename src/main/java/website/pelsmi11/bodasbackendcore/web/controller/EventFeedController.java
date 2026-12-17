@@ -56,7 +56,7 @@ public class EventFeedController {
      */
     @GetMapping(value = "/{eventToken}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamLivePhotos(@PathVariable String eventToken) {
-        eventResolver.findActiveEvent(eventToken);
-        return eventFeedStreamService.subscribe(eventToken);
+        // Subscribe under the stored token: that is the channel photos are published on.
+        return eventFeedStreamService.subscribe(eventResolver.findActiveEvent(eventToken).getToken());
     }
 }

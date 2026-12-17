@@ -37,6 +37,14 @@ class EventResolverTest {
     }
 
     @Test
+    void findActiveEvent_meetStyleCodeTypedAnyWay_looksUpTheStoredCode() {
+        Event event = TestDataFactory.event();
+        when(eventRepository.findFirstByToken("abc-defg-hij")).thenReturn(Optional.of(event));
+
+        assertThat(eventResolver.findActiveEvent("ABCDEFGHIJ")).isSameAs(event);
+    }
+
+    @Test
     void findActiveEvent_whenInactive_throws404() {
         Event inactiveEvent = TestDataFactory.event(1, "ev123456", false);
         when(eventRepository.findFirstByToken("ev123456")).thenReturn(Optional.of(inactiveEvent));
