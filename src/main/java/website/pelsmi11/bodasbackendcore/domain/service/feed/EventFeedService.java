@@ -48,9 +48,9 @@ public class EventFeedService {
      * Returns approved photos for an event ordered by upload time descending.
      */
     public List<PhotoFeedDto> getApprovedFeed(String eventToken) {
-        eventResolver.findActiveEvent(eventToken);
+        var event = eventResolver.findActiveEvent(eventToken);
         return photoRepository.findByEventTokenAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
-                        eventToken,
+                        event.getToken(),
                         ModerationStatus.APPROVED,
                         PageRequest.of(0, feedLimit)
                 )

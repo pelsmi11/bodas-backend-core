@@ -64,16 +64,9 @@ public class AdminEventService {
 
     @Transactional(readOnly = true)
     public Page<EventResponse> findAll(String search, EventStatus status, Pageable pageable) {
-        Page<Event> page;
-        if (status != null && search != null && !search.isBlank()) {
-            page = eventRepository.findByNameContainingIgnoreCaseAndStatusOrderByCreatedAtDesc(search, status, pageable);
-        } else if (status != null) {
-            page = eventRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
-        } else if (search != null && !search.isBlank()) {
-            page = eventRepository.findByNameContainingIgnoreCaseOrderByCreatedAtDesc(search, pageable);
-        } else {
-            page = eventRepository.findAllByOrderByCreatedAtDesc(pageable);
-        }
+        String text = search == null ? "" : search.trim();
+        Page<Event> page = eventRepository.findForAdmin(
+                text, EventTokenGenerator.normalize(text), status, ModerationStatus.PENDING, pageable);
         return page.map(this::toResponse);
     }
 
@@ -152,7 +145,10 @@ public class AdminEventService {
     }
 
     private EventResponse toResponse(Event event) {
+        // shortcut: three counts per listed event (60 small queries for a page of 20); group them if the list grows.
         long photoCount = photoRepository.countByEventIdAndDeletedAtIsNull(event.getId());
+        long pendingCount = photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.PENDING);
+        long rejectedCount = photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.REJECTED);
         return new EventResponse(
                 event.getId(),
                 event.getName(),
@@ -164,7 +160,9 @@ public class AdminEventService {
                 event.getIsActive(),
                 event.getCreatedAt(),
                 event.getUpdatedAt(),
-                photoCount
+                photoCount,
+                pendingCount,
+                rejectedCount
         );
     }
 

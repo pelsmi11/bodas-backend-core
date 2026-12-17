@@ -52,7 +52,6 @@ public interface PhotoRepository extends JpaRepository<Photo, UUID> {
 
     Page<Photo> findByEventIdAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(Integer eventId, ModerationStatus status, Pageable pageable);
 
-    Page<Photo> findByStatusAndDeletedAtIsNullOrderByUploadedAtDesc(ModerationStatus status, Pageable pageable);
 
     long countByEventIdAndDeletedAtIsNull(Integer eventId);
 

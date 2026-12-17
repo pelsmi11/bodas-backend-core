@@ -15,6 +15,8 @@ public record EventResponse(
         Boolean isActive,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
-        long photoCount
+        long photoCount,
+        long pendingCount,
+        long rejectedCount
 ) {
 }

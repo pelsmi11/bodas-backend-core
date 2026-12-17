@@ -100,6 +100,26 @@ class AdminPanelIntegrationTest {
     }
 
     @Test
+    void adminListShowsEventsWithUnmoderatedPhotosFirst() {
+        Event waiting = saveEvent("waiting");
+        waiting.setToken("qwe-rtyu-iop");
+        events.save(waiting);
+        Photo stuck = savePhoto("k3", ModerationStatus.PENDING, null);
+        stuck.setEvent(waiting);
+        photos.save(stuck);
+        reload();
+
+        var all = events.findForAdmin("", "", null, ModerationStatus.PENDING, PageRequest.of(0, 10));
+        var searched = events.findForAdmin("BODA T", "BODA T", EventStatus.ACTIVE, ModerationStatus.PENDING, PageRequest.of(0, 10));
+        var byCode = events.findForAdmin("QWERTYUIOP", "qwe-rtyu-iop", null, ModerationStatus.PENDING, PageRequest.of(0, 10));
+
+        assertThat(all.getContent()).extracting(Event::getToken).first().isEqualTo("qwe-rtyu-iop");
+        assertThat(all.getTotalElements()).isEqualTo(3);
+        assertThat(searched.getContent()).extracting(Event::getToken).containsExactly("two");
+        assertThat(byCode.getContent()).extracting(Event::getName).containsExactly("Boda waiting");
+    }
+
+    @Test
     void anonymousGuestIsListedAndBlockedInOneEventOnly() {
         UUID uuid = device.getGuestUuid();
         var listed = devices.findEventDevices(event.getId(), PageRequest.of(0, 1));
@@ -139,10 +159,14 @@ class AdminPanelIntegrationTest {
     void auditIsListedWithAndWithoutEventFilter() {
         audit.record("admin-sub", AdminAction.EVENT_UPDATED, event.getId(), "x");
         audit.record("admin-sub", AdminAction.ADMIN_GRANTED, null, "a@example.com");
+        audit.record("other-sub", AdminAction.EVENT_UPDATED, event.getId(), "y");
 
-        assertThat(audit.search(null, PageRequest.of(0, 1)).getTotalElements()).isEqualTo(2);
-        var filtered = audit.search(event.getId(), PageRequest.of(0, 5)).getContent();
-        assertThat(filtered).singleElement().extracting("eventName").isEqualTo("Boda one");
+        assertThat(audit.search(null, null, PageRequest.of(0, 1)).getTotalElements()).isEqualTo(3);
+        assertThat(audit.search(event.getId(), null, PageRequest.of(0, 5)).getContent())
+                .hasSize(2).allSatisfy(entry -> assertThat(entry.eventName()).isEqualTo("Boda one"));
+        assertThat(audit.search(event.getId(), "admin-sub", PageRequest.of(0, 5)).getContent())
+                .singleElement().extracting("adminSub").isEqualTo("admin-sub");
+        assertThat(audit.search(null, " ", PageRequest.of(0, 5)).getTotalElements()).isEqualTo(3);
     }
 
     @Test

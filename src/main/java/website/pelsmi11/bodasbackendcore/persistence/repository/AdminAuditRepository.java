@@ -17,8 +17,13 @@ public interface AdminAuditRepository extends JpaRepository<AdminAuditEntry, Lon
             LEFT JOIN User u ON u.cognitoId = a.adminSub
             LEFT JOIN Event e ON e.id = a.eventId
             WHERE (:eventId IS NULL OR a.eventId = :eventId)
+              AND (:adminSub IS NULL OR a.adminSub = :adminSub)
             ORDER BY a.createdAt DESC, a.id DESC
             """,
-            countQuery = "SELECT COUNT(a) FROM AdminAuditEntry a WHERE (:eventId IS NULL OR a.eventId = :eventId)")
-    Page<AuditEntryDto> search(@Param("eventId") Integer eventId, Pageable pageable);
+            countQuery = """
+            SELECT COUNT(a) FROM AdminAuditEntry a
+            WHERE (:eventId IS NULL OR a.eventId = :eventId)
+              AND (:adminSub IS NULL OR a.adminSub = :adminSub)
+            """)
+    Page<AuditEntryDto> search(@Param("eventId") Integer eventId, @Param("adminSub") String adminSub, Pageable pageable);
 }

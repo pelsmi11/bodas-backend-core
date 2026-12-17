@@ -5,8 +5,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import website.pelsmi11.bodasbackendcore.TestDataFactory;
@@ -60,16 +58,6 @@ class AdminPhotoServiceTest {
         Event event = TestDataFactory.event(1, TestDataFactory.TEST_EVENT_TOKEN, true);
         event.setAdminId("other-admin");
         return TestDataFactory.photo(PHOTO_ID, event, status);
-    }
-
-    @Test
-    void findPending_coversEveryEvent() {
-        when(photoRepository.findByStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
-                ModerationStatus.PENDING, PAGEABLE))
-                .thenReturn(new PageImpl<>(List.of(otherAdminsPhoto(ModerationStatus.PENDING))));
-
-        Page<AdminPhotoDto> result = adminPhotoService.findPending(PAGEABLE);
-        assertThat(result.getContent()).hasSize(1);
     }
 
     @Test

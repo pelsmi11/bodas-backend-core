@@ -21,13 +21,12 @@ class EventTokenGeneratorTest {
     private EventTokenGenerator tokenGenerator;
 
     @Test
-    void generateUniqueToken_noCollision_returns8CharAlphanumeric() {
+    void generateUniqueToken_noCollision_returnsMeetStyleCode() {
         when(eventRepository.existsByToken(anyString())).thenReturn(false);
 
         String token = tokenGenerator.generateUniqueToken();
 
-        assertThat(token).hasSize(8);
-        assertThat(token).matches("[A-Za-z0-9]+");
+        assertThat(token).matches("[a-z]{3}-[a-z]{4}-[a-z]{3}");
     }
 
     @Test
@@ -39,7 +38,7 @@ class EventTokenGeneratorTest {
 
         String token = tokenGenerator.generateUniqueToken();
 
-        assertThat(token).hasSize(8);
+        assertThat(token).hasSize(12);
     }
 
     @Test
@@ -49,6 +48,22 @@ class EventTokenGeneratorTest {
         assertThatThrownBy(() -> tokenGenerator.generateUniqueToken())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("unique token");
+    }
+
+    @Test
+    void normalize_readsMeetStyleCodesTypedAnyWay() {
+        assertThat(EventTokenGenerator.normalize("abc-defg-hij")).isEqualTo("abc-defg-hij");
+        assertThat(EventTokenGenerator.normalize("ABC-DEFG-HIJ")).isEqualTo("abc-defg-hij");
+        assertThat(EventTokenGenerator.normalize("abcdefghij")).isEqualTo("abc-defg-hij");
+        assertThat(EventTokenGenerator.normalize(" abc defg hij ")).isEqualTo("abc-defg-hij");
+    }
+
+    @Test
+    void normalize_keepsOlderCodesAsTyped() {
+        assertThat(EventTokenGenerator.normalize("aZ3kQ9xT")).isEqualTo("aZ3kQ9xT");
+        assertThat(EventTokenGenerator.normalize(" local-test ")).isEqualTo("local-test");
+        assertThat(EventTokenGenerator.normalize("abcdefghijk")).isEqualTo("abcdefghijk");
+        assertThat(EventTokenGenerator.normalize(null)).isNull();
     }
 
     private static String anyString() {

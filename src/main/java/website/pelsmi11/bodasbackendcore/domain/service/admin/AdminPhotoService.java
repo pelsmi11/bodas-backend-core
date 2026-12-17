@@ -72,12 +72,6 @@ public class AdminPhotoService {
     }
 
     @Transactional(readOnly = true)
-    public Page<AdminPhotoDto> findPending(Pageable pageable) {
-        return photoRepository.findByStatusAndDeletedAtIsNullOrderByUploadedAtDesc(ModerationStatus.PENDING, pageable)
-                .map(this::toDto);
-    }
-
-    @Transactional(readOnly = true)
     public AdminPhotoDto findById(UUID id) {
         return toDto(photoRepository.findById(id).orElseThrow(AdminPhotoService::notFound));
     }

@@ -1,9 +1,6 @@
 package website.pelsmi11.bodasbackendcore.web.controller;
 
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -40,11 +37,6 @@ public class AdminPhotoController {
         this.jwtSubjectExtractor = jwtSubjectExtractor;
     }
 
-    @GetMapping("/pending")
-    public ApiResponse<Page<AdminPhotoDto>> findPending(@PageableDefault(size = 20) Pageable pageable
-    ) {
-        return ApiResponse.ok(adminPhotoService.findPending(pageable));
-    }
 
     @GetMapping("/{id}")
     public ApiResponse<AdminPhotoDto> findById(@PathVariable java.util.UUID id) {

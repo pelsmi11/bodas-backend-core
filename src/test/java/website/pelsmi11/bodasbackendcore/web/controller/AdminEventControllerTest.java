@@ -57,7 +57,7 @@ class AdminEventControllerTest {
     private EventResponse sampleResponse() {
         return new EventResponse(1, "Boda Test", "ev123456", TestDataFactory.TEST_ADMIN_SUB,
                 java.time.OffsetDateTime.now(), "desc", EventStatus.ACTIVE, true,
-                java.time.OffsetDateTime.now(), java.time.OffsetDateTime.now(), 5L);
+                java.time.OffsetDateTime.now(), java.time.OffsetDateTime.now(), 5L, 0, 0);
     }
 
     @Test

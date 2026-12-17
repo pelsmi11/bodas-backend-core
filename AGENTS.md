@@ -217,8 +217,8 @@ website.pelsmi11.bodasbackendcore
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/v1/admin/events` | Create event (auto-generates 8-char token) |
-| GET | `/api/v1/admin/events` | List events (paginated, filters: `search`, `status`) |
+| POST | `/api/v1/admin/events` | Create event (auto-generates a Meet-style code `abc-defg-hij`; lookups by code accept it in any case, with or without dashes) |
+| GET | `/api/v1/admin/events` | List events (paginated, filters: `search`, `status`); events with unmoderated photos first; each row has `photoCount`, `pendingCount`, `rejectedCount` |
 | GET | `/api/v1/admin/events/{id}` | Event detail (includes `photoCount`) |
 | PATCH | `/api/v1/admin/events/{id}` | Partial update (name, eventDate, description, status) |
 | POST | `/api/v1/admin/events/{id}/regenerate-token` | Regenerate access token (invalidates old QR) |
@@ -237,7 +237,6 @@ website.pelsmi11.bodasbackendcore
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/admin/photos/pending` | Global pending moderation queue (paginated) |
 | GET | `/api/v1/admin/photos/{id}` | Photo detail |
 | PATCH | `/api/v1/admin/photos/{id}/status` | Change photo status (approve/reject/remoderate) |
 | POST | `/api/v1/admin/photos/moderate` | Batch moderation (APPROVE/REJECT) |

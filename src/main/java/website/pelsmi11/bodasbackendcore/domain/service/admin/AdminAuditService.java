@@ -25,7 +25,8 @@ public class AdminAuditService {
     }
 
     @Transactional(readOnly = true)
-    public Page<AuditEntryDto> search(Integer eventId, Pageable pageable) {
-        return adminAuditRepository.search(eventId, pageable);
+    /** Both filters are optional: by wedding, by team member, or both. */
+    public Page<AuditEntryDto> search(Integer eventId, String adminSub, Pageable pageable) {
+        return adminAuditRepository.search(eventId, adminSub == null || adminSub.isBlank() ? null : adminSub, pageable);
     }
 }
