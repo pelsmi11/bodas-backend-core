@@ -62,8 +62,12 @@ class EventFeedServiceTest {
                 eq("ev123456"), eq(ModerationStatus.APPROVED), any(Pageable.class)
         )).thenReturn(List.of(photo));
         when(photoFeedMapper.toPublicDto(photo)).thenReturn(dto);
+        when(photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(any(), eq(ModerationStatus.APPROVED))).thenReturn(300L);
 
-        assertThat(eventFeedService.getApprovedFeed("ev123456")).containsExactly(dto);
+        var feed = eventFeedService.getApprovedFeed("ev123456");
+
+        assertThat(feed.photos()).containsExactly(dto);
+        assertThat(feed.total()).isEqualTo(300);
         verify(photoRepository).findByEventTokenAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
                 eq("ev123456"),
                 eq(ModerationStatus.APPROVED),
@@ -78,6 +82,9 @@ class EventFeedServiceTest {
                 eq("ev123456"), eq(ModerationStatus.APPROVED), any(Pageable.class)
         )).thenReturn(List.of());
 
-        assertThat(eventFeedService.getApprovedFeed("ev123456")).isEmpty();
+        var feed = eventFeedService.getApprovedFeed("ev123456");
+
+        assertThat(feed.photos()).isEmpty();
+        assertThat(feed.total()).isZero();
     }
 }
