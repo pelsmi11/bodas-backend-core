@@ -8,13 +8,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import website.pelsmi11.bodasbackendcore.domain.dto.ApiResponse;
-import website.pelsmi11.bodasbackendcore.domain.dto.PhotoFeedDto;
+import website.pelsmi11.bodasbackendcore.domain.dto.EventFeedDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.PublicEventDto;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.EventFeedService;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.EventFeedStreamService;
 import website.pelsmi11.bodasbackendcore.domain.service.photo.EventResolver;
 
-import java.util.List;
 
 /**
  * Event photo feed endpoints: initial snapshot plus live stream updates.
@@ -44,10 +43,10 @@ public class EventFeedController {
     }
 
     /**
-     * Returns currently approved photos for an event.
+     * Returns the newest approved photos of an event and how many it has in all.
      */
     @GetMapping("/{eventToken}/feed")
-    public ApiResponse<List<PhotoFeedDto>> getInitialFeed(@PathVariable String eventToken) {
+    public ApiResponse<EventFeedDto> getInitialFeed(@PathVariable String eventToken) {
         return ApiResponse.ok(eventFeedService.getApprovedFeed(eventToken));
     }
 

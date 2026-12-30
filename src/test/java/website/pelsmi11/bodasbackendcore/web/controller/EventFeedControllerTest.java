@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import website.pelsmi11.bodasbackendcore.TestDataFactory;
+import website.pelsmi11.bodasbackendcore.domain.dto.EventFeedDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.PhotoFeedDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.PublicEventDto;
 import website.pelsmi11.bodasbackendcore.domain.service.feed.EventFeedService;
@@ -54,14 +55,15 @@ class EventFeedControllerTest {
     @Test
     void getInitialFeed_returnsApprovedPhotos() throws Exception {
         PhotoFeedDto dto = new PhotoFeedDto("photo-1", "https://s3.example.com/signed", "2026-01-01T00:00:00Z");
-        when(eventFeedService.getApprovedFeed("ev123456")).thenReturn(List.of(dto));
+        when(eventFeedService.getApprovedFeed("ev123456")).thenReturn(new EventFeedDto(List.of(dto), 300));
 
         mockMvc.perform(get("/api/v1/events/ev123456/feed"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data[0].photoId").value("photo-1"))
-                .andExpect(jsonPath("$.data[0].imageUrl").value("https://s3.example.com/signed"))
-                .andExpect(jsonPath("$.data[0].s3Key").doesNotExist());
+                .andExpect(jsonPath("$.data.photos[0].photoId").value("photo-1"))
+                .andExpect(jsonPath("$.data.photos[0].imageUrl").value("https://s3.example.com/signed"))
+                .andExpect(jsonPath("$.data.photos[0].s3Key").doesNotExist())
+                .andExpect(jsonPath("$.data.total").value(300));
     }
 
     @Test
@@ -84,11 +86,12 @@ class EventFeedControllerTest {
 
     @Test
     void getInitialFeed_emptyList_returns200() throws Exception {
-        when(eventFeedService.getApprovedFeed("ev123456")).thenReturn(List.of());
+        when(eventFeedService.getApprovedFeed("ev123456")).thenReturn(new EventFeedDto(List.of(), 0));
 
         mockMvc.perform(get("/api/v1/events/ev123456/feed"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data").isEmpty());
+                .andExpect(jsonPath("$.data.photos").isEmpty())
+                .andExpect(jsonPath("$.data.total").value(0));
     }
 
     @Test

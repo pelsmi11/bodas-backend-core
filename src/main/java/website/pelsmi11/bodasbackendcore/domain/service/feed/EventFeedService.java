@@ -3,13 +3,11 @@ package website.pelsmi11.bodasbackendcore.domain.service.feed;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import website.pelsmi11.bodasbackendcore.domain.dto.PhotoFeedDto;
+import website.pelsmi11.bodasbackendcore.domain.dto.EventFeedDto;
 import website.pelsmi11.bodasbackendcore.domain.dto.PublicEventDto;
 import website.pelsmi11.bodasbackendcore.domain.service.photo.EventResolver;
 import website.pelsmi11.bodasbackendcore.persistence.model.ModerationStatus;
 import website.pelsmi11.bodasbackendcore.persistence.repository.PhotoRepository;
-
-import java.util.List;
 
 /**
  * Provides approved photo feed data for event screens.
@@ -45,11 +43,12 @@ public class EventFeedService {
     }
 
     /**
-     * Returns approved photos for an event ordered by upload time descending.
+     * Returns the newest approved photos of an event, newest first, with the count of all approved photos:
+     * the wall shows that count, and the list stops at the feed limit.
      */
-    public List<PhotoFeedDto> getApprovedFeed(String eventToken) {
+    public EventFeedDto getApprovedFeed(String eventToken) {
         var event = eventResolver.findActiveEvent(eventToken);
-        return photoRepository.findByEventTokenAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
+        var photos = photoRepository.findByEventTokenAndStatusAndDeletedAtIsNullOrderByUploadedAtDesc(
                         event.getToken(),
                         ModerationStatus.APPROVED,
                         PageRequest.of(0, feedLimit)
@@ -57,5 +56,7 @@ public class EventFeedService {
                 .stream()
                 .map(photoFeedMapper::toPublicDto)
                 .toList();
+        long total = photoRepository.countByEventIdAndStatusAndDeletedAtIsNull(event.getId(), ModerationStatus.APPROVED);
+        return new EventFeedDto(photos, total);
     }
 }
